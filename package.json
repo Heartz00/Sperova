@@ -12,7 +12,7 @@
     "migrate": "node scripts/run-migrations.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "@types/node": "^20.17.6",

@@ -48,7 +48,9 @@ export const reliefwebAdapter: JobAdapter = {
   async run() {
     const jobs: NormalizedJob[] = [];
     const errors: AdapterError[] = [];
-    const appname = process.env.RELIEFWEB_APPNAME ?? "sperova.app";
+    // GitHub Actions sets a referenced-but-missing secret to "" rather than
+    // leaving it unset, so `??` alone wouldn't fall back here -- `||` does.
+    const appname = process.env.RELIEFWEB_APPNAME || "sperova.app";
 
     try {
       const params = new URLSearchParams({ appname, limit: "200" });
