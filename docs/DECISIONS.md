@@ -76,6 +76,27 @@ until then, same as any other single-source outage. JSearch isn't
 registered at all yet -- the given RapidAPI key returned "not subscribed to
 this API"; needs a one-time Subscribe click on the JSearch RapidAPI page.
 
+## 2026-07-29 — Cron verified running on GitHub Actions; CI failure policy
+
+First `workflow_dispatch` run on GitHub Actions hit two issues fixed in a
+follow-up commit: (1) CI was pinned to Node 20, but `@supabase/supabase-js`'s
+realtime client needs native WebSocket (Node 22+) and crashed outright;
+(2) `ingest.yml`'s env block only forwarded `SUPABASE_URL`/
+`SUPABASE_SERVICE_ROLE_KEY` -- the Adzuna/USAJobs/ReliefWeb secrets were
+never added to the workflow despite those adapters existing. Also: an
+unset GitHub Actions secret resolves to `""`, not `undefined`, so
+reliefweb.ts's appname fallback needed `||` instead of `??`.
+
+After those fixes, a clean run on Actions: 12,582 deduped jobs, 8/9 sources
+clean, only ReliefWeb erroring (still pending appname approval).
+
+Also changed `run.ts`'s exit-code policy: it used to fail the whole CI run
+if *any* source errored, which would mark every run red for the known,
+already-tracked ReliefWeb block. Now it only fails when the run inserted or
+updated zero jobs overall -- a single source erroring is graceful
+degradation (spec section 9), not a build failure, and is still visible in
+the logged JSON summary either way.
+
 ## 2026-07-29 — `match_jobs_for_user()` and `pg_cron` scheduling deferred
 
 Spec section 4.3 describes a `match_jobs_for_user(user_id, limit)` Postgres
