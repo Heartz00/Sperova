@@ -97,6 +97,22 @@ updated zero jobs overall -- a single source erroring is graceful
 degradation (spec section 9), not a build failure, and is still visible in
 the logged JSON summary either way.
 
+## 2026-07-29 — JSearch: real endpoint is `/search-v2`, not `/search`; hard 200/month cap
+
+The documented `/search` endpoint 404s even on an active BASIC subscription
+-- checking the RapidAPI playground's own generated code snippet showed the
+actual current path is `/search-v2` (the API is versioned "v5" in RapidAPI's
+UI; `/search` appears to be a stale docs reference). Adapter written and
+verified against `/search-v2`'s real response shape (nested under
+`data.jobs`, not `data` directly).
+
+The free BASIC plan is hard-capped at 200 requests/month (not just rate
+-limited) -- confirmed in JSearch's own docs. Budgeted 3 queries x 2
+countries (US, IN) on the daily tier = 6 requests/day, ~180/month, leaving
+headroom. This is a much coarser way of discovering jobs than the other
+sources (fixed query terms vs. a full company/board list), a known
+limitation of a free-tier keyword-search API.
+
 ## 2026-07-29 — `match_jobs_for_user()` and `pg_cron` scheduling deferred
 
 Spec section 4.3 describes a `match_jobs_for_user(user_id, limit)` Postgres
