@@ -1,0 +1,81 @@
+export type EmploymentType =
+  | "full_time"
+  | "part_time"
+  | "contract"
+  | "internship"
+  | "temporary";
+
+export type Seniority = "intern" | "entry" | "mid" | "senior" | "lead" | "executive";
+
+export type JobStatus = "live" | "expired";
+
+/** What an adapter produces after fetching + normalizing one source's raw job shape. */
+export interface NormalizedJob {
+  source: string;
+  sourceJobId: string;
+  companyName: string;
+  companyDomain?: string;
+  atsType?: string;
+  title: string;
+  description: string;
+  location?: string;
+  country?: string;
+  isRemote: boolean;
+  salaryMin?: number;
+  salaryMax?: number;
+  salaryCurrency?: string;
+  employmentType?: EmploymentType;
+  seniority?: Seniority;
+  applyUrl: string;
+  postedAt?: string;
+}
+
+export interface AdapterError {
+  source: string;
+  message: string;
+  context?: unknown;
+}
+
+export interface AdapterResult {
+  source: string;
+  jobs: NormalizedJob[];
+  errors: AdapterError[];
+}
+
+export interface JobAdapter {
+  source: string;
+  /**
+   * How often this source is refetched, in hours (spec section 4.1: high-churn
+   * sources hourly, others every 6h, full refresh daily). The pipeline expires
+   * a source's jobs after 3 missed cycles at this cadence (spec: "not seen in
+   * 3 consecutive runs").
+   */
+  cadenceHours: number;
+  run(): Promise<AdapterResult>;
+}
+
+/** Shape of a row in public.jobs, as written by the pipeline's upsert stage. */
+export interface JobRow {
+  id?: string;
+  source: string;
+  source_job_id: string;
+  company_id: string | null;
+  title: string;
+  description: string;
+  description_hash: string;
+  location: string | null;
+  country: string | null;
+  is_remote: boolean;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string | null;
+  employment_type: string | null;
+  seniority: string | null;
+  apply_url: string;
+  posted_at: string | null;
+  last_seen_at: string;
+  status: JobStatus;
+  trust_score: number | null;
+  trust_reasons: unknown[];
+  embedding: number[] | null;
+}

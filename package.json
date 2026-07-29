@@ -1,0 +1,22 @@
+{
+  "name": "sperova",
+  "private": true,
+  "version": "0.0.0",
+  "workspaces": [
+    "apps/mobile",
+    "packages/shared",
+    "services/ingestion",
+    "supabase/tests"
+  ],
+  "scripts": {
+    "migrate": "node scripts/run-migrations.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.6",
+    "dotenv": "^16.4.5",
+    "pg": "^8.13.1"
+  }
+}

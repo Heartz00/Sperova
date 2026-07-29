@@ -1,0 +1,10 @@
+project_id = "xgmdvnfifwhryfazweqa"
+
+[db]
+major_version = 15
+
+[api]
+enabled = true
+
+[studio]
+enabled = true

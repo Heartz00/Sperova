@@ -1,0 +1,33 @@
+{
+  "_meta": {
+    "verifiedAt": "2026-07-29",
+    "method": "Each token was checked against the live public API (not guessed from memory alone) -- see docs/DECISIONS.md for the verification approach. Re-verify periodically; companies do migrate between ATS providers.",
+    "note": "A starting seed, not a ceiling -- spec section 4.1 describes this list as community-growable. Greenhouse/Ashby hit rates were much higher than Lever/Workable when checking well-known companies from memory; Lever and Workable in particular need more real research to grow."
+  },
+  "greenhouse": [
+    "databricks", "stripe", "waymo", "mongodb", "okx", "samsara", "toast",
+    "cloudflare", "brex", "elastic", "roblox", "scaleai", "pinterest",
+    "tripactions", "reddit", "airbnb", "twilio", "gitlab", "figma", "affirm",
+    "lyft", "coinbase", "workato", "flexport", "klaviyo", "asana", "intercom",
+    "instacart", "netskope", "robinhood", "postman", "nuro", "justworks",
+    "smartsheet", "vercel", "gusto", "faire", "twitch", "chime", "duolingo",
+    "carta", "peloton", "sofi", "mercury", "newrelic", "checkr", "zocdoc",
+    "instawork", "amplitude", "discord", "tanium", "mixpanel", "airtable",
+    "flatironhealth", "launchdarkly", "cockroachlabs", "dropbox", "yext",
+    "customerio", "khanacademy", "webflow", "iterable", "greenhouse",
+    "coursera", "squarespace", "nextdoor", "calendly", "narvar", "spothero",
+    "typeform", "udemy", "instabase", "postscript", "lattice", "remote"
+  ],
+  "lever": ["palantir", "outreach", "wattpad", "coderpad", "kraken", "lever", "plaid"],
+  "ashby": [
+    "openai", "elevenlabs", "cohere", "ramp", "cursor", "notion", "replit",
+    "perplexity", "ashby", "supabase", "watershed", "attio", "modal",
+    "linear", "warp", "posthog", "ycombinator", "runway", "levels",
+    "mercury", "vercel", "deel"
+  ],
+  "workable": [
+    "zego", "peakon", "wefunder", "revolut", "monzo", "n26", "starlingbank",
+    "typeform", "transferwise", "loom", "trustpilot", "wise", "farfetch",
+    "deliveroo", "onfido", "improbable", "curve", "makersacademy", "cleo"
+  ]
+}

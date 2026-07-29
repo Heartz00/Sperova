@@ -1,0 +1,119 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { hashDescription, normalizeCompanyName, type JobRow, type NormalizedJob } from "@sperova/shared";
+
+export interface UpsertOutcome {
+  inserted: number;
+  updated: number;
+}
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
+async function resolveCompanyId(
+  admin: SupabaseClient,
+  companyCache: Map<string, string>,
+  job: NormalizedJob
+): Promise<string | null> {
+  if (!job.companyName) return null;
+  const cacheKey = normalizeCompanyName(job.companyName);
+  const cached = companyCache.get(cacheKey);
+  if (cached) return cached;
+
+  // A shared domain is a stronger identity than a name match -- two "Acme"s
+  // can be unrelated companies, but two rows with the same domain are
+  // almost certainly the same one.
+  if (job.companyDomain) {
+    const { data: byDomain } = await admin
+      .from("companies")
+      .select("id")
+      .eq("domain", job.companyDomain)
+      .maybeSingle();
+    if (byDomain) {
+      companyCache.set(cacheKey, byDomain.id);
+      return byDomain.id;
+    }
+  }
+
+  const { data: byName } = await admin
+    .from("companies")
+    .select("id")
+    .ilike("name", job.companyName)
+    .maybeSingle();
+  if (byName) {
+    companyCache.set(cacheKey, byName.id);
+    return byName.id;
+  }
+
+  const { data: created, error } = await admin
+    .from("companies")
+    .insert({ name: job.companyName, domain: job.companyDomain ?? null, ats_type: job.atsType ?? null })
+    .select("id")
+    .single();
+  if (error) throw error;
+
+  companyCache.set(cacheKey, created.id);
+  return created.id;
+}
+
+/**
+ * Upserts on (source, source_job_id) -- inserts new jobs, refreshes
+ * last_seen_at and content on ones already seen. trust_score and embedding
+ * are left null here; those are filled in by the trust-scoring and
+ * embedding stages built in later steps (spec section 11, Build Order steps
+ * 4-5), not this pass.
+ */
+export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): Promise<UpsertOutcome> {
+  if (jobs.length === 0) return { inserted: 0, updated: 0 };
+
+  const companyCache = new Map<string, string>();
+  const now = new Date().toISOString();
+
+  const rows: Omit<JobRow, "id">[] = [];
+  for (const job of jobs) {
+    const companyId = await resolveCompanyId(admin, companyCache, job);
+    rows.push({
+      source: job.source,
+      source_job_id: job.sourceJobId,
+      company_id: companyId,
+      title: job.title,
+      description: job.description,
+      description_hash: await hashDescription(job.description),
+      location: job.location ?? null,
+      country: job.country ?? null,
+      is_remote: job.isRemote,
+      salary_min: job.salaryMin ?? null,
+      salary_max: job.salaryMax ?? null,
+      salary_currency: job.salaryCurrency ?? null,
+      employment_type: job.employmentType ?? null,
+      seniority: job.seniority ?? null,
+      apply_url: job.applyUrl,
+      posted_at: job.postedAt ?? null,
+      last_seen_at: now,
+      status: "live",
+      trust_score: null,
+      trust_reasons: [],
+      embedding: null,
+    });
+  }
+
+  // Used only to report new-vs-updated counts in the run summary (spec
+  // section 9); a false positive/negative here can't corrupt data, since
+  // the actual upsert relies on the DB's own (source, source_job_id)
+  // unique constraint, not this set.
+  const existingKeys = new Set<string>();
+  for (const idChunk of chunk(rows.map((r) => r.source_job_id), 300)) {
+    const { data: existing } = await admin.from("jobs").select("source, source_job_id").in("source_job_id", idChunk);
+    for (const row of existing ?? []) existingKeys.add(`${row.source}:${row.source_job_id}`);
+  }
+
+  for (const rowChunk of chunk(rows, 300)) {
+    const { error } = await admin.from("jobs").upsert(rowChunk, { onConflict: "source,source_job_id" });
+    if (error) throw error;
+  }
+
+  const inserted = rows.filter((r) => !existingKeys.has(`${r.source}:${r.source_job_id}`)).length;
+  return { inserted, updated: rows.length - inserted };
+}

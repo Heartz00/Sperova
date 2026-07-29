@@ -1,0 +1,49 @@
+name: Ingest jobs
+
+on:
+  schedule:
+    # Adapters are matched to a tier by their declared cadenceHours (spec
+    # section 4.1: high-churn sources hourly, others every 6h, full refresh
+    # daily at 02:00 UTC). Staggered so the three schedules don't all fire
+    # in the same minute.
+    - cron: "5 * * * *"    # hourly tier
+    - cron: "15 */6 * * *" # six-hourly tier
+    - cron: "0 2 * * *"    # daily tier (full refresh)
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Which cadence tier to run"
+        required: false
+        default: "all"
+        type: choice
+        options: [all, hourly, six_hourly, daily]
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run ingestion pipeline
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # workflow_dispatch lets you pick a tier by hand; scheduled runs
+          # infer their tier from which cron expression fired.
+          INGEST_TIER: >-
+            ${{
+              github.event_name == 'workflow_dispatch' && inputs.tier ||
+              github.event.schedule == '5 * * * *' && 'hourly' ||
+              github.event.schedule == '15 */6 * * *' && 'six_hourly' ||
+              github.event.schedule == '0 2 * * *' && 'daily' ||
+              'all'
+            }}
+        run: npm run --workspace services/ingestion run
