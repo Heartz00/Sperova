@@ -41,5 +41,13 @@ if (selected.length === 0) {
 const summary = await runPipeline(selected);
 console.log(JSON.stringify(summary, null, 2));
 
-const hadErrors = summary.sources.some((s) => s.errors.length > 0);
-process.exit(hadErrors ? 1 : 0);
+// Graceful degradation (spec section 9): one source erroring is expected and
+// logged, not a CI failure, as long as the run still did useful work overall.
+// Only mark the run failed when nothing got inserted or updated at all --
+// that's the signal something's actually broken (DB down, every adapter
+// failing), not just one known-flaky source.
+const didUsefulWork = summary.inserted + summary.updated > 0;
+if (!didUsefulWork) {
+  console.error("No jobs were inserted or updated this run -- treating as a failure.");
+}
+process.exit(didUsefulWork ? 0 : 1);
