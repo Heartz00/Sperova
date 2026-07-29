@@ -62,4 +62,21 @@ describe("parseSalaryString", () => {
   it("does not treat a bare unqualified number as a salary", () => {
     expect(parseSalaryString("5 years experience required")).toBeNull();
   });
+
+  it("rejects an implausibly huge number even with a currency symbol nearby", () => {
+    // Regression: a job description containing an embedded timestamp/ID
+    // (e.g. "$" appearing anywhere in a long description, plus an unrelated
+    // 16-digit number like a JSON-LD epoch-millisecond timestamp) must not
+    // be parsed as a salary -- it previously overflowed the DB's integer
+    // salary column and crashed the whole ingestion run.
+    expect(
+      parseSalaryString(
+        "We offer $competitive pay. Page rendered at 1651869232122000 for analytics purposes."
+      )
+    ).toBeNull();
+  });
+
+  it("rejects an implausibly huge range", () => {
+    expect(parseSalaryString("$1651869232122000 - $1651869232123000")).toBeNull();
+  });
 });

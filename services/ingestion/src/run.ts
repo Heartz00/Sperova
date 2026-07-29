@@ -6,11 +6,13 @@ import { adapters } from "./adapters/registry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Local dev convenience: reuse the same project credentials already sitting
-// in supabase/.env. In CI, SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY come
-// from GitHub Actions secrets instead, and this file won't exist -- dotenv
-// no-ops silently rather than throwing when the path is missing.
+// Local dev convenience: reuse the Supabase credentials from supabase/.env
+// plus this service's own source-API keys from services/ingestion/.env. In
+// CI these all come from GitHub Actions secrets instead, and neither file
+// exists -- dotenv no-ops silently rather than throwing when a path is
+// missing, and later config() calls don't override already-set vars.
 config({ path: path.resolve(__dirname, "..", "..", "..", "supabase", ".env") });
+config({ path: path.resolve(__dirname, "..", ".env") });
 
 /**
  * Cadence tiers, matched to each adapter's declared cadenceHours (spec

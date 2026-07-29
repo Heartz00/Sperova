@@ -12,6 +12,15 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
+// Postgres `integer` maxes out at ~2.1 billion. Adapter salary parsing is
+// heuristic and a bad match (e.g. an embedded timestamp mistaken for a
+// figure) must never take down the whole upsert batch -- drop just that
+// field rather than let one malformed job fail every job in the run.
+const MAX_INT4 = 2_147_483_647;
+function safeSalary(value: number | undefined): number | null {
+  return value !== undefined && Number.isFinite(value) && value > 0 && value <= MAX_INT4 ? value : null;
+}
+
 async function resolveCompanyId(
   admin: SupabaseClient,
   companyCache: Map<string, string>,
@@ -84,8 +93,8 @@ export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): 
       location: job.location ?? null,
       country: job.country ?? null,
       is_remote: job.isRemote,
-      salary_min: job.salaryMin ?? null,
-      salary_max: job.salaryMax ?? null,
+      salary_min: safeSalary(job.salaryMin),
+      salary_max: safeSalary(job.salaryMax),
       salary_currency: job.salaryCurrency ?? null,
       employment_type: job.employmentType ?? null,
       seniority: job.seniority ?? null,

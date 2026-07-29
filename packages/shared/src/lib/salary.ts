@@ -16,11 +16,22 @@ const CURRENCY_CODES = new Set([
   "USD", "GBP", "EUR", "NGN", "INR", "CAD", "AUD", "ZAR", "KES", "GHS", "PKR",
 ]);
 
+// Generous enough to cover a large nominal salary in any supported currency
+// (including high-NGN-value figures), while rejecting garbage: descriptions
+// are full of unrelated big numbers -- embedded timestamps, tracking IDs,
+// phone numbers -- that a bare digit-run regex can't tell from a salary.
+// Also keeps values safely inside Postgres `integer` (max ~2.1 billion).
+const MAX_PLAUSIBLE_SALARY = 500_000_000;
+
 function parseNumber(raw: string): number {
   const cleaned = raw.replace(/,/g, "").trim();
   const kMatch = cleaned.match(/^([\d.]+)\s*k$/i);
   if (kMatch) return Math.round(parseFloat(kMatch[1]!) * 1000);
   return Math.round(parseFloat(cleaned));
+}
+
+function isPlausibleSalary(value: number): boolean {
+  return Number.isFinite(value) && value > 0 && value <= MAX_PLAUSIBLE_SALARY;
 }
 
 function escapeRegex(text: string): string {
@@ -67,7 +78,7 @@ export function parseSalaryString(text: string | null | undefined): ParsedSalary
   if (rangeMatch) {
     const min = parseNumber(rangeMatch[1]!);
     const max = parseNumber(rangeMatch[2]!);
-    if (Number.isFinite(min) && Number.isFinite(max)) {
+    if (isPlausibleSalary(min) && isPlausibleSalary(max)) {
       return { min: Math.min(min, max), max: Math.max(min, max), currency };
     }
   }
@@ -75,7 +86,7 @@ export function parseSalaryString(text: string | null | undefined): ParsedSalary
   const singleMatch = text.match(new RegExp(numberToken));
   if (singleMatch && currency) {
     const value = parseNumber(singleMatch[0]);
-    if (Number.isFinite(value) && value > 0) {
+    if (isPlausibleSalary(value)) {
       return { min: value, currency };
     }
   }

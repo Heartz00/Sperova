@@ -50,6 +50,32 @@ Lever and Workable in particular need real research (not memory) to grow
 toward the spec's ~300-500 target -- flagged as a known gap, not silently
 padded with unverified guesses.
 
+## 2026-07-29 — Salary parser overflowed Postgres `integer`, crashing the run
+
+First live pipeline run crashed on `value "1651869232122000" is out of range
+for type integer`: `parseSalaryString` was run over full job descriptions
+(spec section 4.1's normalize stage), and a stray unrelated long digit run
+in one description (likely an embedded timestamp/ID, not a salary) matched
+the number regex and got treated as a salary figure. Fixed at the source
+(`packages/shared/src/lib/salary.ts`: reject any parsed value over 500M as
+implausible) and defensively at the sink (`services/ingestion/src/stages/
+upsert.ts`: clamp/drop any salary value outside Postgres `integer` range
+before writing) so a single malformed field can never fail an entire batch
+again. Regression tests added.
+
+## 2026-07-29 — First live ingestion run: 12,588 live jobs, 8/9 sources clean
+
+Ran all 9 registered adapters (JSearch withheld, see below) against the live
+Supabase project: greenhouse 8,761, ashby 1,852, usajobs 1,175, lever 344,
+adzuna 298, remoteok 100, remotive 30, workable 28 -- 12,588 total, well
+past the Build Order step 3 acceptance criterion (>=5,000). ReliefWeb still
+403s ("not an approved appname") -- needs approval at
+https://apidoc.reliefweb.int/parameters#appname before it'll return data;
+the code is written and registered, it just errors gracefully each run
+until then, same as any other single-source outage. JSearch isn't
+registered at all yet -- the given RapidAPI key returned "not subscribed to
+this API"; needs a one-time Subscribe click on the JSearch RapidAPI page.
+
 ## 2026-07-29 — `match_jobs_for_user()` and `pg_cron` scheduling deferred
 
 Spec section 4.3 describes a `match_jobs_for_user(user_id, limit)` Postgres
