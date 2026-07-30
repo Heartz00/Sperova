@@ -28,6 +28,19 @@ export interface NormalizedJob {
   seniority?: Seniority;
   applyUrl: string;
   postedAt?: string;
+  /** Filled in by the trust-scoring pipeline stage (spec section 4.2), after normalize/dedupe. */
+  trustScore?: number;
+  trustReasons?: TrustReason[];
+}
+
+export type TrustBadge = "verified" | "caution" | "hidden";
+
+/** One scored signal contributing to a job's trust score -- the explanation IS the feature (spec section 4.2). */
+export interface TrustReason {
+  signal: "domain_integrity" | "freshness" | "ghost_signals" | "transparency" | "scam_pattern";
+  score: number;
+  maxScore: number;
+  detail: string;
 }
 
 export interface AdapterError {
@@ -76,6 +89,6 @@ export interface JobRow {
   last_seen_at: string;
   status: JobStatus;
   trust_score: number | null;
-  trust_reasons: unknown[];
+  trust_reasons: TrustReason[];
   embedding: number[] | null;
 }

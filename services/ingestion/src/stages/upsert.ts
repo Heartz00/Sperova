@@ -69,10 +69,9 @@ async function resolveCompanyId(
 
 /**
  * Upserts on (source, source_job_id) -- inserts new jobs, refreshes
- * last_seen_at and content on ones already seen. trust_score and embedding
- * are left null here; those are filled in by the trust-scoring and
- * embedding stages built in later steps (spec section 11, Build Order steps
- * 4-5), not this pass.
+ * last_seen_at and content on ones already seen. trust_score/trust_reasons
+ * come from the trust-scoring stage that runs before this one; embedding is
+ * still left null here, filled in by the matching-engine Build Order step.
  */
 export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): Promise<UpsertOutcome> {
   if (jobs.length === 0) return { inserted: 0, updated: 0 };
@@ -102,8 +101,8 @@ export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): 
       posted_at: job.postedAt ?? null,
       last_seen_at: now,
       status: "live",
-      trust_score: null,
-      trust_reasons: [],
+      trust_score: job.trustScore ?? null,
+      trust_reasons: job.trustReasons ?? [],
       embedding: null,
     });
   }

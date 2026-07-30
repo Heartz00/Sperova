@@ -113,6 +113,41 @@ headroom. This is a much coarser way of discovering jobs than the other
 sources (fixed query terms vs. a full company/board list), a known
 limitation of a free-tier keyword-search API.
 
+## 2026-07-29 — Trust scoring: ghost-signal and transparency simplifications
+
+Built spec section 4.2's Trust Score (packages/shared/src/lib/trust.ts,
+wired into the pipeline via services/ingestion/src/stages/trust.ts). Two
+deliberate simplifications from the spec's literal wording:
+
+- **Ghost-job signals (weight 20)** lists three sub-signals: reposted
+  repeatedly over 60+ days, identical posting duplicated across many
+  locations, and abnormal posting volume for company size. Only the
+  middle one is implemented, computed from same-(company,title)
+  cross-location duplication within each run's batch. "Reposted over 60+
+  days" would need repost-history tracking the schema doesn't have (jobs
+  are upserted in place, not versioned). "Abnormal volume for company
+  size" was dropped entirely -- it would false-flag exactly the large,
+  completely legitimate employers already verified in the company seed
+  list (Databricks: 809 live roles, Stripe: 538), since there's no
+  per-company size baseline to compare against.
+- **Transparency (weight 15)** lists salary disclosure, concrete
+  requirements, and a named team/manager. The third is dropped -- no
+  reliable regex signal for "is there a named contact" that wouldn't be
+  mostly noise. Scored as salary disclosed (9 pts) + substantive
+  (>=80-word) description (6 pts).
+
+**Scam classifier (weight 15)**: calls Gemini directly from the Node
+ingestion pipeline (services/ingestion/src/lib/llm.ts), not through spec
+section 4.4's shared, budget-enforced `llm` Edge Function -- that function
+lives in Supabase Edge Functions (Deno) and doesn't exist yet; building it
+now would be scope creep on a schema-only concern. Only jobs that trip a
+cheap heuristic pre-filter incur a call at all; when no `GEMINI_API_KEY` is
+set (or the call fails), a heuristic hit scores down directly (3/15)
+instead of silently skipping the signal -- graceful degradation per spec
+section 9. Consolidate this behind the real shared wrapper once Edge
+Functions get built and resume-parsing/ranking/skill-extraction need the
+same thing.
+
 ## 2026-07-29 — `match_jobs_for_user()` and `pg_cron` scheduling deferred
 
 Spec section 4.3 describes a `match_jobs_for_user(user_id, limit)` Postgres

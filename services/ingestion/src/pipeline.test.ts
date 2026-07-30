@@ -54,8 +54,10 @@ describe("runPipeline", () => {
     const { data: rows } = await admin.from("jobs").select().eq("source", source).order("source_job_id");
     expect(rows).toHaveLength(2);
     expect(rows![0]!.status).toBe("live");
-    expect(rows![0]!.trust_score).toBeNull();
-    expect(rows![0]!.embedding).toBeNull();
+    expect(rows![0]!.trust_score).toBeGreaterThanOrEqual(0);
+    expect(rows![0]!.trust_score).toBeLessThanOrEqual(100);
+    expect(rows![0]!.trust_reasons).toHaveLength(5);
+    expect(rows![0]!.embedding).toBeNull(); // embedding stage isn't built yet
 
     const { data: companies } = await admin.from("companies").select().eq("name", companyName);
     expect(companies).toHaveLength(1);
@@ -80,6 +82,52 @@ describe("runPipeline", () => {
       .eq("source", source)
       .eq("title", "Data Analyst");
     expect(rows).toHaveLength(1);
+  });
+
+  it("scores a role posted in many locations at once lower (ghost-job signal)", async () => {
+    const spread = Array.from({ length: 15 }, (_, i) =>
+      job({ sourceJobId: `spread-${i}`, title: "Remote Data Entry Clerk", location: `City ${i}` })
+    );
+    const normal = job({ sourceJobId: "normal-role", title: "Staff Accountant", location: "Columbus, OH" });
+
+    await runPipeline([fakeAdapter([...spread, normal])]);
+
+    const { data: spreadRows } = await admin.from("jobs").select("trust_score").eq("source", source).like("source_job_id", "spread-%");
+    const { data: normalRow } = await admin
+      .from("jobs")
+      .select("trust_score")
+      .eq("source", source)
+      .eq("source_job_id", "normal-role")
+      .single();
+
+    expect(spreadRows!.every((r) => r.trust_score! < normalRow!.trust_score!)).toBe(true);
+  });
+
+  it("scores down a job description with obvious scam-pattern language", async () => {
+    const scammy = job({
+      sourceJobId: "scammy",
+      title: "Easy Remote Work",
+      description:
+        "Great opportunity! A small registration fee is required before you start. Contact us on WhatsApp only for next steps.",
+    });
+    const clean = job({
+      sourceJobId: "clean",
+      title: "Backend Engineer II",
+      description: "We are looking for a backend engineer with 3+ years of experience in Node.js and PostgreSQL.",
+    });
+
+    await runPipeline([fakeAdapter([scammy, clean])]);
+
+    const { data: rows } = await admin
+      .from("jobs")
+      .select("source_job_id, trust_score, trust_reasons")
+      .eq("source", source)
+      .in("source_job_id", ["scammy", "clean"]);
+    const byId = Object.fromEntries(rows!.map((r) => [r.source_job_id, r]));
+
+    expect(byId["scammy"].trust_score).toBeLessThan(byId["clean"].trust_score);
+    const scamReason = byId["scammy"].trust_reasons.find((r: { signal: string }) => r.signal === "scam_pattern");
+    expect(scamReason.score).toBeLessThan(scamReason.maxScore);
   });
 
   it("is idempotent: re-running with the same jobs updates instead of duplicating", async () => {
@@ -126,6 +174,38 @@ describe("runPipeline", () => {
     const byId = Object.fromEntries(rows!.map((r) => [r.source_job_id, r.status]));
     expect(byId["a"]).toBe("expired");
     expect(byId["b"]).toBe("live");
+  });
+
+  it("backfills trust scores for live jobs a previous run left unscored", async () => {
+    // Simulates a job inserted by an older run (or a source with rotating
+    // results that just didn't reappear) that never got a trust_score.
+    const { data: inserted } = await admin
+      .from("jobs")
+      .insert({
+        source,
+        source_job_id: "needs-backfill",
+        title: "Operations Coordinator",
+        description: "We are looking for an operations coordinator to join our growing team.",
+        description_hash: `backfill-${runId}`,
+        apply_url: "https://pipeline-test.example.com/backfill",
+        status: "live",
+        trust_score: null,
+      })
+      .select()
+      .single();
+    expect(inserted!.trust_score).toBeNull();
+
+    const summary = await runPipeline([]); // no adapters -- only the backfill stage should act
+    expect(summary.trustBackfilled).toBeGreaterThanOrEqual(1);
+
+    const { data: after } = await admin
+      .from("jobs")
+      .select("trust_score, trust_reasons")
+      .eq("source", source)
+      .eq("source_job_id", "needs-backfill")
+      .single();
+    expect(after!.trust_score).not.toBeNull();
+    expect(after!.trust_reasons).toHaveLength(5);
   });
 
   it("keeps running other sources when one adapter throws", async () => {

@@ -1,6 +1,8 @@
 import type { JobAdapter, NormalizedJob } from "@sperova/shared";
 import { createAdminClient } from "./supabase-client.js";
 import { dedupeNormalizedJobs } from "./stages/dedupe.js";
+import { attachTrustScores } from "./stages/trust.js";
+import { backfillMissingTrustScores } from "./stages/backfill-trust.js";
 import { upsertJobs } from "./stages/upsert.js";
 import { expireStaleJobs } from "./stages/expire.js";
 
@@ -19,13 +21,13 @@ export interface RunSummary {
   totalDeduped: number;
   inserted: number;
   updated: number;
+  trustBackfilled: number;
 }
 
 /**
- * Fetch -> dedupe -> upsert -> expire (spec section 4.1). Enrich/embed/
- * trust-score stages aren't here yet -- deferred to the Build Order steps
- * that own them (trust scoring, embeddings + matching); jobs land with
- * trust_score and embedding left null in the meantime.
+ * Fetch -> dedupe -> trust-score -> upsert -> expire (spec section 4.1).
+ * Enrich/embed stages aren't here yet -- deferred to the matching-engine
+ * Build Order step; jobs land with embedding left null in the meantime.
  *
  * One source failing must not take the others down -- graceful degradation
  * per spec section 9 -- so every adapter's run() is isolated with
@@ -61,12 +63,19 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
   });
 
   const deduped = dedupeNormalizedJobs(allJobs);
+  await attachTrustScores(deduped);
   const { inserted, updated } = await upsertJobs(admin, deduped);
 
   for (const adapter of adapters) {
     const summary = sourceSummaries.find((s) => s.source === adapter.source)!;
     summary.expired = await expireStaleJobs(admin, adapter.source, adapter.cadenceHours);
   }
+
+  // Catches jobs left unscored by a previous run that never got re-touched
+  // (Adzuna/JSearch results rotate, not a stable catalog) -- see
+  // docs/DECISIONS.md. Runs once per pipeline invocation, capped at 1000
+  // rows so a large backlog can't blow out a single run's duration.
+  const trustBackfilled = await backfillMissingTrustScores(admin);
 
   return {
     startedAt,
@@ -76,5 +85,6 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
     totalDeduped: deduped.length,
     inserted,
     updated,
+    trustBackfilled,
   };
 }
