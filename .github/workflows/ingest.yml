@@ -43,6 +43,7 @@ jobs:
           RELIEFWEB_APPNAME: ${{ secrets.RELIEFWEB_APPNAME }}
           JSEARCH_RAPIDAPI_KEY: ${{ secrets.JSEARCH_RAPIDAPI_KEY }}
           JSEARCH_RAPIDAPI_HOST: ${{ secrets.JSEARCH_RAPIDAPI_HOST }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # workflow_dispatch lets you pick a tier by hand; scheduled runs
           # infer their tier from which cron expression fired.
           INGEST_TIER: >-

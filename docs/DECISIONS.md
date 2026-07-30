@@ -148,6 +148,16 @@ section 9. Consolidate this behind the real shared wrapper once Edge
 Functions get built and resume-parsing/ranking/skill-extraction need the
 same thing.
 
+## 2026-07-30 — Gemini scam classifier verified live
+
+`GEMINI_API_KEY` wired in and verified against real descriptions: a
+synthetic scammy posting (upfront fee, WhatsApp-only contact, bank details
+request) correctly returned `isScam: true` with specific plain-language
+reasons; a clean posting returned `isScam: false`. Model
+`gemini-flash-latest` resolves correctly as of this date. The scam_pattern
+signal now gets real LLM adjudication for heuristically-flagged jobs
+instead of the scored-down fallback.
+
 ## 2026-07-29 — `match_jobs_for_user()` and `pg_cron` scheduling deferred
 
 Spec section 4.3 describes a `match_jobs_for_user(user_id, limit)` Postgres
