@@ -27,14 +27,19 @@ const BATCH_SIZE = 1000;
  * (spec Build Order step 4's acceptance criterion). Reads straight from the
  * DB rather than re-fetching from the source.
  */
-export async function backfillMissingTrustScores(admin: SupabaseClient): Promise<number> {
-  const { data, error } = await admin
+export async function backfillMissingTrustScores(
+  admin: SupabaseClient,
+  options?: { source?: string }
+): Promise<number> {
+  let query = admin
     .from("jobs")
     .select("id, source, title, description, apply_url, posted_at, salary_min, salary_max, location, companies(name, domain)")
     .eq("status", "live")
     .is("trust_score", null)
-    .limit(BATCH_SIZE)
-    .returns<BackfillRow[]>();
+    .limit(BATCH_SIZE);
+  if (options?.source) query = query.eq("source", options.source);
+
+  const { data, error } = await query.returns<BackfillRow[]>();
   if (error) throw error;
   if (!data || data.length === 0) return 0;
 

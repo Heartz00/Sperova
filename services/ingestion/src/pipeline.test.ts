@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { JobAdapter, NormalizedJob } from "@sperova/shared";
 import { runPipeline } from "./pipeline.js";
 import { createAdminClient } from "./supabase-client.js";
+import { backfillMissingTrustScores } from "./stages/backfill-trust.js";
 
 const admin = createAdminClient();
 const runId = Date.now();
@@ -195,8 +196,10 @@ describe("runPipeline", () => {
       .single();
     expect(inserted!.trust_score).toBeNull();
 
-    const summary = await runPipeline([]); // no adapters -- only the backfill stage should act
-    expect(summary.trustBackfilled).toBeGreaterThanOrEqual(1);
+    // Scoped to this test's own source so the assertion is deterministic
+    // regardless of how large the real (unscoped) global backlog is.
+    const backfilledCount = await backfillMissingTrustScores(admin, { source });
+    expect(backfilledCount).toBeGreaterThanOrEqual(1);
 
     const { data: after } = await admin
       .from("jobs")
