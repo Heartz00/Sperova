@@ -12,42 +12,54 @@ approval (`fields.title`, `.body`, `.url_alias`, `.date.created`,
 `.country[0].name`, `.source[0].name`) matched the real response exactly.
 All 10 spec section 4.1 sources are now working.
 
-## 2026-07-31 — embed-text Edge Function: real free-tier resource limits, not test flakiness
+## 2026-07-31 — embed-text Edge Function: real free-tier compute ceiling tied to payload size
 
 Deploying `embed-text` (gte-small via Supabase.ai, spec section 4.4) surfaced
-a genuine free-tier constraint: under sustained call volume the Edge
-Function worker returns `WORKER_RESOURCE_LIMIT` ("not having enough compute
-resources"). Isolated single calls always succeed instantly; the failures
-are specific to bursts of calls in a short window (confirmed by extensive
-reproduction -- a standalone script mimicking the exact DB-then-embed
-sequence succeeded, while the real pipeline test suite failed consistently
-until batch size and retry policy were tuned). This is a real operating
-constraint of the free tier, not something fixable in our code.
+a genuine free-tier constraint: the Edge Function worker returns
+`WORKER_RESOURCE_LIMIT` ("not having enough compute resources") once a
+batch's total text volume gets big enough. Root-caused through direct
+measurement (isolated scripts, bypassing the pipeline/tests entirely, to
+separate "our code" from "the platform"):
 
-Response, in order:
-1. `MAX_BATCH` (request payload size) reduced from 100 to 20 texts.
-2. Retries changed from 5 attempts with long exponential backoff (up to 8s)
-   to 2 attempts with short backoff (300ms/600ms) -- empirically, longer
-   backoff did NOT improve the success rate (failed consistently across all
-   5-6 attempts in testing), so a long retry chain was pure wasted time, not
-   resilience.
-3. Made embedding failures **non-fatal** at the architecture level, mirroring
+- Tiny texts (single words) succeeded at any batch size tried, including 20.
+- Realistic job-description-length texts (~2600 chars) succeeded at 3 per
+  batch, failed at 5+.
+- Shorter texts (~525 chars) succeeded at 11 per batch, failed at 12+.
+- A deliberate 2s delay between batches made no difference at a batch size
+  that otherwise failed -- ruling out a request-frequency/rate-limit
+  explanation in favor of per-batch compute cost.
+- The exact failure point isn't perfectly consistent between runs (shared,
+  variable-capacity free-tier infrastructure, not a clean deterministic
+  ceiling), so no single "safe number" is exact -- the fix targets a
+  configuration with real margin below every failure point observed, not
+  the maximum theoretically possible.
+
+Fix: `MAX_DESCRIPTION_CHARS` (per-text input to embed-text) cut from 2000 to
+500 -- title + the first ~500 chars of a description carries the core
+semantic signal (role, seniority, core responsibilities) anyway.
+`BATCH_SIZE` cut to 5. Verified: 100/100 real jobs embedded successfully
+with this configuration in one run.
+
+On top of the size fix, defense in depth:
+1. Retries changed from 5 attempts with long exponential backoff (up to 8s)
+   to 2 attempts with short backoff (300ms/600ms) -- long backoff didn't
+   improve the success rate against a payload-size problem, so a long retry
+   chain was pure wasted time, not resilience.
+2. Embedding failures are **non-fatal** at the architecture level, mirroring
    the graceful-degradation treatment already given to source adapters and
    the scam classifier (spec section 9): `attachEmbeddings` catches a failed
    batch, logs it, and leaves those jobs' `embedding` null rather than
    crashing the whole pipeline run. The backfill-embed stage (added for the
    same reason trust-score backfill exists -- Adzuna/JSearch results rotate,
    not a stable catalog) picks up anything left unset on a later run.
-4. The backfill stage's own per-run limit was capped at 40 rows (2 batches)
-   -- it runs at the tail of *every* pipeline invocation, so a large limit
-   here means every single run (including every test run) attempts to drain
-   the full backlog, which is exactly the self-inflicted load that caused
-   the original failures. For the one-off large backlog (13,600+ jobs with
-   no embedding when this feature was added to an already-populated
-   catalog), `services/ingestion/src/backfill-embeddings.ts` is a separate
-   script (`npm run backfill-embeddings`) that loops with a larger batch
-   until the backlog drains, meant to be run manually once rather than
-   folded into the steady-state per-run limit.
+3. The backfill stage's own per-run limit is capped at 40 rows -- it runs at
+   the tail of *every* pipeline invocation, so a large limit there means
+   every single run (including every test run) attempts to drain the whole
+   backlog. For the one-off large backlog (13,600+ jobs with no embedding
+   when this feature was added to an already-populated catalog),
+   `services/ingestion/src/backfill-embeddings.ts` (`npm run
+   backfill-embeddings`) loops with a larger batch until the backlog drains,
+   meant to run manually once rather than inflate the steady-state limit.
 
 ## 2026-07-31 — Upsert crash: duplicate (source, source_job_id) in one batch
 

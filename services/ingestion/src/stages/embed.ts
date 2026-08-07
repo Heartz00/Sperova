@@ -2,14 +2,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NormalizedJob } from "@sperova/shared";
 import { embedBatch } from "../lib/embeddings.js";
 
-// Title carries most of the semantic signal; a couple thousand chars of
-// description is plenty for a meaningful embedding without inflating the
-// request payload with the full (sometimes multi-KB) posting text.
-const MAX_DESCRIPTION_CHARS = 2000;
+// Title + the first ~500 chars of description captures the core semantic
+// content of a posting (role, seniority, core responsibilities) -- the
+// free-tier Edge Function worker's real compute ceiling depends on total
+// batch payload size, empirically measured well below what the full
+// (sometimes multi-KB) description would cost. See docs/DECISIONS.md.
+const MAX_DESCRIPTION_CHARS = 500;
 
-// Kept small -- the free-tier Edge Function worker has hit resource limits
-// at larger batch sizes under real load (see docs/DECISIONS.md).
-const BATCH_SIZE = 20;
+// Kept conservative -- empirically, batches of realistic-length job text
+// start failing well before embed-text's own MAX_BATCH=100 cap (see
+// docs/DECISIONS.md for the measurements). The threshold itself is noisy
+// (shared, variable-capacity free-tier infra, not a clean deterministic
+// limit), so this sits with real margin below the observed failure point
+// rather than chasing an exact number.
+const BATCH_SIZE = 5;
 
 export function embeddingInput(title: string, description: string): string {
   return `${title}\n\n${description.slice(0, MAX_DESCRIPTION_CHARS)}`;
