@@ -1,5 +1,19 @@
 # Decisions log
 
+## 2026-07-31 — Matching stage 2 (LLM re-rank) deferred; Build Order step 5 closed on stage 1
+
+Spec section 4.3 describes matching as two stages: stage 1 (pgvector
+retrieval, implemented and verified -- see below) and stage 2 (a batched
+LLM call re-ranking the top 50 into a top 10-15 with match_score/why_text/
+matched_skills/gap_skills). Stage 2 needs a populated skills taxonomy and a
+skill-extraction pass over both jobs and profiles -- neither exists yet
+(the `skills` and `job_skills` tables are still empty) -- which is a
+genuinely separate scope of work, not a small addition on top of stage 1.
+By explicit choice, stopping at stage 1 for Build Order step 5's
+acceptance criterion ("match_jobs_for_user returns sensible top-15 for a
+test profile" -- met, see verification below); stage 2 + the skills
+taxonomy is deferred to its own pass.
+
 ## 2026-07-31 — match_jobs_for_user verified: sensible top-15, backlog embedded
 
 One-off backfill (`npm run backfill-embeddings`) embedded all 13,385
