@@ -31,6 +31,8 @@ export interface NormalizedJob {
   /** Filled in by the trust-scoring pipeline stage (spec section 4.2), after normalize/dedupe. */
   trustScore?: number;
   trustReasons?: TrustReason[];
+  /** Filled in by the embed pipeline stage (spec section 4.1 step 6). 384-dim, gte-small. */
+  embedding?: number[];
 }
 
 export type TrustBadge = "verified" | "caution" | "hidden";

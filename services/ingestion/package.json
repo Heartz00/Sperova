@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "run": "tsx src/run.ts",
+    "backfill-embeddings": "tsx src/backfill-embeddings.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

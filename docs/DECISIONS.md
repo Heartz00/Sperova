@@ -2,6 +2,67 @@
 
 Deviations from the master build prompt, and infra choices it left open.
 
+## 2026-07-31 — ReliefWeb appname approved and live
+
+Approved appname: `sperova-jobsearch-kly7` (ReliefWeb adjusted our
+requested name to meet their naming standards). Wired in as the default in
+`reliefweb.ts` (also settable via `RELIEFWEB_APPNAME`). Verified live:
+1,137 jobs available, and the field mapping written speculatively before
+approval (`fields.title`, `.body`, `.url_alias`, `.date.created`,
+`.country[0].name`, `.source[0].name`) matched the real response exactly.
+All 10 spec section 4.1 sources are now working.
+
+## 2026-07-31 — embed-text Edge Function: real free-tier resource limits, not test flakiness
+
+Deploying `embed-text` (gte-small via Supabase.ai, spec section 4.4) surfaced
+a genuine free-tier constraint: under sustained call volume the Edge
+Function worker returns `WORKER_RESOURCE_LIMIT` ("not having enough compute
+resources"). Isolated single calls always succeed instantly; the failures
+are specific to bursts of calls in a short window (confirmed by extensive
+reproduction -- a standalone script mimicking the exact DB-then-embed
+sequence succeeded, while the real pipeline test suite failed consistently
+until batch size and retry policy were tuned). This is a real operating
+constraint of the free tier, not something fixable in our code.
+
+Response, in order:
+1. `MAX_BATCH` (request payload size) reduced from 100 to 20 texts.
+2. Retries changed from 5 attempts with long exponential backoff (up to 8s)
+   to 2 attempts with short backoff (300ms/600ms) -- empirically, longer
+   backoff did NOT improve the success rate (failed consistently across all
+   5-6 attempts in testing), so a long retry chain was pure wasted time, not
+   resilience.
+3. Made embedding failures **non-fatal** at the architecture level, mirroring
+   the graceful-degradation treatment already given to source adapters and
+   the scam classifier (spec section 9): `attachEmbeddings` catches a failed
+   batch, logs it, and leaves those jobs' `embedding` null rather than
+   crashing the whole pipeline run. The backfill-embed stage (added for the
+   same reason trust-score backfill exists -- Adzuna/JSearch results rotate,
+   not a stable catalog) picks up anything left unset on a later run.
+4. The backfill stage's own per-run limit was capped at 40 rows (2 batches)
+   -- it runs at the tail of *every* pipeline invocation, so a large limit
+   here means every single run (including every test run) attempts to drain
+   the full backlog, which is exactly the self-inflicted load that caused
+   the original failures. For the one-off large backlog (13,600+ jobs with
+   no embedding when this feature was added to an already-populated
+   catalog), `services/ingestion/src/backfill-embeddings.ts` is a separate
+   script (`npm run backfill-embeddings`) that loops with a larger batch
+   until the backlog drains, meant to be run manually once rather than
+   folded into the steady-state per-run limit.
+
+## 2026-07-31 — Upsert crash: duplicate (source, source_job_id) in one batch
+
+Production crash: `ON CONFLICT DO UPDATE command cannot affect row a second
+time` (Postgres error 21000). An aggregator source (Adzuna/JSearch, which
+return live search results that can overlap across pages) produced two
+`NormalizedJob` entries with the same `(source, source_job_id)` but
+different enough title/location that the fuzzy `(company, title, location)`
+dedupe upstream (spec section 4.1 step 3) didn't treat them as duplicates --
+that dedupe solves a different problem (collapsing the same role posted
+across *different* sources) and was never guaranteed to enforce the DB's
+actual unique-constraint key. Fixed with an explicit dedupe by
+`(source, source_job_id)` in `upsertJobs`, independent of the fuzzy pass.
+Regression test added.
+
 ## 2026-07-29 — Independent git repo
 
 `Sperova/` was created inside a folder tree where `Desktop/` itself is a git

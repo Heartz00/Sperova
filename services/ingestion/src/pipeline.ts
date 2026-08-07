@@ -3,6 +3,8 @@ import { createAdminClient } from "./supabase-client.js";
 import { dedupeNormalizedJobs } from "./stages/dedupe.js";
 import { attachTrustScores } from "./stages/trust.js";
 import { backfillMissingTrustScores } from "./stages/backfill-trust.js";
+import { attachEmbeddings } from "./stages/embed.js";
+import { backfillMissingEmbeddings } from "./stages/backfill-embed.js";
 import { upsertJobs } from "./stages/upsert.js";
 import { expireStaleJobs } from "./stages/expire.js";
 
@@ -22,12 +24,13 @@ export interface RunSummary {
   inserted: number;
   updated: number;
   trustBackfilled: number;
+  embedBackfilled: number;
 }
 
 /**
- * Fetch -> dedupe -> trust-score -> upsert -> expire (spec section 4.1).
- * Enrich/embed stages aren't here yet -- deferred to the matching-engine
- * Build Order step; jobs land with embedding left null in the meantime.
+ * Fetch -> dedupe -> trust-score -> embed -> upsert -> expire (spec section
+ * 4.1). Enrich (skill extraction) isn't here yet -- deferred, no Build
+ * Order step owns it yet.
  *
  * One source failing must not take the others down -- graceful degradation
  * per spec section 9 -- so every adapter's run() is isolated with
@@ -64,6 +67,7 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
 
   const deduped = dedupeNormalizedJobs(allJobs);
   await attachTrustScores(deduped);
+  await attachEmbeddings(admin, deduped);
   const { inserted, updated } = await upsertJobs(admin, deduped);
 
   for (const adapter of adapters) {
@@ -76,6 +80,7 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
   // docs/DECISIONS.md. Runs once per pipeline invocation, capped at 1000
   // rows so a large backlog can't blow out a single run's duration.
   const trustBackfilled = await backfillMissingTrustScores(admin);
+  const embedBackfilled = await backfillMissingEmbeddings(admin);
 
   return {
     startedAt,
@@ -86,5 +91,6 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
     inserted,
     updated,
     trustBackfilled,
+    embedBackfilled,
   };
 }

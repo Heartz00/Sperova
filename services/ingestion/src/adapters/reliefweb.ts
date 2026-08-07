@@ -50,7 +50,9 @@ export const reliefwebAdapter: JobAdapter = {
     const errors: AdapterError[] = [];
     // GitHub Actions sets a referenced-but-missing secret to "" rather than
     // leaving it unset, so `??` alone wouldn't fall back here -- `||` does.
-    const appname = process.env.RELIEFWEB_APPNAME || "sperova.app";
+    // Default is the approved appname (ReliefWeb adjusted our request to
+    // meet their naming standards) -- see docs/DECISIONS.md.
+    const appname = process.env.RELIEFWEB_APPNAME || "sperova-jobsearch-kly7";
 
     try {
       const params = new URLSearchParams({ appname, limit: "200" });

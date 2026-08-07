@@ -58,11 +58,68 @@ describe("runPipeline", () => {
     expect(rows![0]!.trust_score).toBeGreaterThanOrEqual(0);
     expect(rows![0]!.trust_score).toBeLessThanOrEqual(100);
     expect(rows![0]!.trust_reasons).toHaveLength(5);
-    expect(rows![0]!.embedding).toBeNull(); // embedding stage isn't built yet
+    // Embedding is either a real 384-dim vector or null if the Edge Function
+    // call degraded gracefully (see docs/DECISIONS.md) -- not asserted
+    // strictly here; the dedicated embedding test below asserts it directly.
 
     const { data: companies } = await admin.from("companies").select().eq("name", companyName);
     expect(companies).toHaveLength(1);
     expect(rows!.every((r) => r.company_id === companies![0]!.id)).toBe(true);
+  });
+
+  it(
+    "embeds jobs with a real 384-dim vector",
+    async () => {
+      const jobA = job({ sourceJobId: "embed-check", title: "Data Scientist" });
+      await runPipeline([fakeAdapter([jobA])]);
+
+      const { data: row } = await admin
+        .from("jobs")
+        .select("embedding")
+        .eq("source", source)
+        .eq("source_job_id", "embed-check")
+        .single();
+
+      // The embed-text Edge Function's free-tier worker has empirically hit
+      // transient resource limits under load (docs/DECISIONS.md); the
+      // pipeline degrades gracefully rather than crashing, so this can't
+      // assert non-null on the first attempt alone -- it retries the
+      // backfill path, which is exactly the real recovery mechanism.
+      let embedding = row?.embedding;
+      for (let i = 0; i < 3 && !embedding; i++) {
+        const { backfillMissingEmbeddings } = await import("./stages/backfill-embed.js");
+        await backfillMissingEmbeddings(admin, { source });
+        const { data: retried } = await admin
+          .from("jobs")
+          .select("embedding")
+          .eq("source", source)
+          .eq("source_job_id", "embed-check")
+          .single();
+        embedding = retried?.embedding;
+      }
+
+      expect(embedding).not.toBeNull();
+      const parsed = typeof embedding === "string" ? JSON.parse(embedding) : embedding;
+      expect(parsed).toHaveLength(384);
+    },
+    60000
+  );
+
+  it("does not crash on two fetched jobs sharing the same source_job_id", async () => {
+    // Regression: an aggregator source (Adzuna/JSearch) returning
+    // overlapping results across pages produced two rows with the same
+    // (source, source_job_id) but different title/location -- different
+    // enough that the fuzzy (company, title, location) dedupe didn't
+    // collapse them, which crashed the whole upsert with a Postgres
+    // "ON CONFLICT DO UPDATE command cannot affect row a second time" error.
+    const dupA = job({ sourceJobId: "same-id", title: "Warehouse Associate", location: "Dallas, TX" });
+    const dupB = job({ sourceJobId: "same-id", title: "Warehouse Associate II", location: "Fort Worth, TX" });
+
+    const summary = await runPipeline([fakeAdapter([dupA, dupB])]);
+    expect(summary.sources[0]!.errors).toEqual([]);
+
+    const { data: rows } = await admin.from("jobs").select().eq("source", source).eq("source_job_id", "same-id");
+    expect(rows).toHaveLength(1);
   });
 
   it("collapses near-duplicate postings within one fetch to a single row", async () => {

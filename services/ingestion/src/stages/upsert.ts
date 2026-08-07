@@ -70,17 +70,32 @@ async function resolveCompanyId(
 /**
  * Upserts on (source, source_job_id) -- inserts new jobs, refreshes
  * last_seen_at and content on ones already seen. trust_score/trust_reasons
- * come from the trust-scoring stage that runs before this one; embedding is
- * still left null here, filled in by the matching-engine Build Order step.
+ * and embedding both come from stages that run before this one.
  */
 export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): Promise<UpsertOutcome> {
   if (jobs.length === 0) return { inserted: 0, updated: 0 };
+
+  // The fuzzy (company, title, location) dedupe upstream (spec section 4.1
+  // step 3) serves a different purpose -- collapsing near-duplicate postings
+  // across sources -- and doesn't guarantee uniqueness on the DB's actual
+  // constraint key. Two rows sharing (source, source_job_id) within the same
+  // upsert call is a hard Postgres error ("ON CONFLICT DO UPDATE command
+  // cannot affect row a second time"), observed in production when an
+  // aggregator source (Adzuna/JSearch) returned overlapping results across
+  // pages. Guard explicitly against that here, independent of the fuzzy pass.
+  const seenKeys = new Set<string>();
+  const dedupedJobs = jobs.filter((job) => {
+    const key = `${job.source}:${job.sourceJobId}`;
+    if (seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    return true;
+  });
 
   const companyCache = new Map<string, string>();
   const now = new Date().toISOString();
 
   const rows: Omit<JobRow, "id">[] = [];
-  for (const job of jobs) {
+  for (const job of dedupedJobs) {
     const companyId = await resolveCompanyId(admin, companyCache, job);
     rows.push({
       source: job.source,
@@ -103,7 +118,7 @@ export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): 
       status: "live",
       trust_score: job.trustScore ?? null,
       trust_reasons: job.trustReasons ?? [],
-      embedding: null,
+      embedding: job.embedding ?? null,
     });
   }
 
