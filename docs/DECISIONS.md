@@ -1,5 +1,33 @@
 # Decisions log
 
+## 2026-07-31 — match_jobs_for_user verified: sensible top-15, backlog embedded
+
+One-off backfill (`npm run backfill-embeddings`) embedded all 13,385
+previously-unembedded live jobs, 100% success rate across 68 rounds with
+the fixed batch configuration -- zero failures logged.
+
+Verified `match_jobs_for_user` against a real test profile (senior backend
+engineer bio: Node.js/TypeScript/PostgreSQL/AWS, looking for senior/staff
+remote backend roles): all 15 returned results were senior/mid backend
+software engineering roles, similarity scores 0.907-0.929 and correctly
+descending, every trust_score >=40 per the hard filter. Satisfies Build
+Order step 5's stage-1 acceptance criterion.
+
+Two non-blocking data-quality notes surfaced, not matching bugs:
+- Several results have `country: null` -- some adapters (mostly Greenhouse
+  boards) don't extract structured country data, only a free-text
+  location. The country/remote filter already treats a missing country as
+  permissive rather than wrongly excluding these, so it degrades
+  correctly, but structured country extraction would improve filter
+  precision later.
+- Two near-identical listings appeared twice (Customer.io, Navan) --
+  separate historical rows from different ingestion runs. The fuzzy
+  (company, title, location) dedupe (spec section 4.1 step 3) only
+  operates within a single run's fetch batch, not across the whole live
+  catalog, so near-duplicates from different runs can both persist. Not
+  addressed here -- flagging as a known gap for whenever ingestion
+  dedupe is revisited.
+
 Deviations from the master build prompt, and infra choices it left open.
 
 ## 2026-07-31 — ReliefWeb appname approved and live
