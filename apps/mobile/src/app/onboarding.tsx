@@ -20,8 +20,6 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { useProfileStatus } from "@/lib/profile-status-context";
 
-const ACCENT = "#3c87f7";
-
 type FieldKey =
   | "fullName"
   | "headline"
@@ -205,7 +203,7 @@ export default function OnboardingScreen() {
 
       say(
         "bot",
-        `Got it${parsed.headline ? ` — ${parsed.headline}` : ""}${parsed.skills?.length ? `, ${parsed.skills.length} skills found` : ""}. Just a few more questions.`
+        `Got it -- ${parsed.headline ? `${parsed.headline}, ` : ""}${parsed.skills?.length ? `${parsed.skills.length} skills found. ` : ""}Just a few more questions.`
       );
       setActiveSteps(RESUME_CONFIRM_STEPS);
       setStepIndex(0);
@@ -307,23 +305,23 @@ export default function OnboardingScreen() {
           {transcript.map((m, i) => (
             <ChatBubble key={i} from={m.from} text={m.text} />
           ))}
-          {(phase === "uploading" || phase === "saving") && <ActivityIndicator style={styles.spinner} color={ACCENT} />}
+          {(phase === "uploading" || phase === "saving") && <ActivityIndicator style={styles.spinner} color={theme.accent} />}
           {phase === "error" && errorText ? (
-            <ThemedText type="small" style={styles.error}>
+            <ThemedText type="small" style={{ color: theme.gap, marginTop: Spacing.two }}>
               {errorText}
             </ThemedText>
           ) : null}
         </ScrollView>
 
-        <View style={[styles.inputArea, { borderTopColor: theme.backgroundSelected }]}>
+        <View style={[styles.inputArea, { borderTopColor: theme.rule }]}>
           {phase === "intro" && (
             <View style={styles.choiceRow}>
-              <Pressable style={styles.choiceButton} onPress={beginResumePath}>
+              <Pressable style={[styles.choiceButton, { backgroundColor: theme.accent }]} onPress={beginResumePath}>
                 <ThemedText type="smallBold" style={styles.choiceButtonText}>
                   Upload resume (PDF)
                 </ThemedText>
               </Pressable>
-              <Pressable style={[styles.choiceButton, styles.choiceButtonSecondary, { borderColor: theme.backgroundSelected }]} onPress={beginManualPath}>
+              <Pressable style={[styles.choiceButton, styles.choiceButtonSecondary, { borderColor: theme.rule }]} onPress={beginManualPath}>
                 <ThemedText type="smallBold">Answer questions</ThemedText>
               </Pressable>
             </View>
@@ -332,7 +330,7 @@ export default function OnboardingScreen() {
           {phase === "questions" && currentStep?.input.type === "choice" && (
             <View style={styles.choiceRow}>
               {currentStep.input.options.map((opt) => (
-                <Pressable key={opt.value} style={styles.choiceButton} onPress={() => advance(opt.value)}>
+                <Pressable key={opt.value} style={[styles.choiceButton, { backgroundColor: theme.accent }]} onPress={() => advance(opt.value)}>
                   <ThemedText type="smallBold" style={styles.choiceButtonText}>
                     {opt.label}
                   </ThemedText>
@@ -350,10 +348,10 @@ export default function OnboardingScreen() {
                 placeholder="Type your answer..."
                 placeholderTextColor={theme.textSecondary}
                 keyboardType={currentStep.input.type === "number" ? "numeric" : "default"}
-                style={[styles.textInput, { color: theme.text, backgroundColor: theme.backgroundElement }]}
+                style={[styles.textInput, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.rule }]}
                 onSubmitEditing={submitTextInput}
               />
-              <Pressable style={styles.sendButton} onPress={submitTextInput}>
+              <Pressable style={[styles.sendButton, { backgroundColor: theme.accent }]} onPress={submitTextInput}>
                 <ThemedText type="smallBold" style={styles.choiceButtonText}>
                   {"optional" in currentStep.input && currentStep.input.optional && !textValue ? "Skip" : "Send"}
                 </ThemedText>
@@ -371,11 +369,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   transcript: { padding: Spacing.three, paddingBottom: Spacing.four },
   spinner: { marginTop: Spacing.two },
-  error: { color: "#d64545", marginTop: Spacing.two },
-  inputArea: { borderTopWidth: StyleSheet.hairlineWidth, padding: Spacing.three },
+  inputArea: { borderTopWidth: 1, padding: Spacing.three },
   choiceRow: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.two },
   choiceButton: {
-    backgroundColor: ACCENT,
     borderRadius: 20,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
@@ -383,6 +379,6 @@ const styles = StyleSheet.create({
   choiceButtonSecondary: { backgroundColor: "transparent", borderWidth: 1 },
   choiceButtonText: { color: "#ffffff" },
   textRow: { flexDirection: "row", gap: Spacing.two, alignItems: "center" },
-  textInput: { flex: 1, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 16 },
-  sendButton: { backgroundColor: ACCENT, borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
+  textInput: { flex: 1, borderRadius: 4, borderWidth: 1, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, fontSize: 16 },
+  sendButton: { borderRadius: 12, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
 });
