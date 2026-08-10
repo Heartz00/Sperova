@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { router } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
 import { useTheme } from "@/hooks/use-theme";
@@ -72,7 +73,7 @@ export default function SignInScreen() {
             autoCapitalize="none"
             autoComplete="email"
             keyboardType="email-address"
-            style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement }]}
+            style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.rule }]}
           />
           <TextInput
             value={password}
@@ -81,11 +82,11 @@ export default function SignInScreen() {
             placeholderTextColor={theme.textSecondary}
             secureTextEntry
             autoCapitalize="none"
-            style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement }]}
+            style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.rule }]}
           />
 
           {error ? (
-            <ThemedText type="small" themeColor="text" style={styles.error}>
+            <ThemedText type="small" style={{ color: theme.gap }}>
               {error}
             </ThemedText>
           ) : null}
@@ -93,7 +94,7 @@ export default function SignInScreen() {
           <Pressable
             onPress={submit}
             disabled={isSubmitting}
-            style={[styles.button, { opacity: isSubmitting ? 0.6 : 1 }]}
+            style={[styles.button, { backgroundColor: theme.accent, opacity: isSubmitting ? 0.6 : 1 }]}
           >
             {isSubmitting ? (
               <ActivityIndicator color="#ffffff" />
@@ -110,12 +111,17 @@ export default function SignInScreen() {
             </ThemedText>
           </Pressable>
         </View>
+
+        <View style={[styles.footerRule, { backgroundColor: theme.rule }]} />
+        <Pressable onPress={() => router.push("/scam-checker")} style={styles.scamCheckerLink}>
+          <ThemedText type="link" themeColor="textSecondary">
+            Got a suspicious job offer? Check it -- no account needed.
+          </ThemedText>
+        </Pressable>
       </View>
     </SafeAreaView>
   );
 }
-
-const ACCENT = "#3c87f7";
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
@@ -123,13 +129,13 @@ const styles = StyleSheet.create({
   tagline: { marginTop: Spacing.one, marginBottom: Spacing.five },
   form: { gap: Spacing.three },
   input: {
-    borderRadius: 12,
+    borderRadius: 4,
+    borderWidth: 1,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
     fontSize: 16,
   },
   button: {
-    backgroundColor: ACCENT,
     borderRadius: 12,
     paddingVertical: Spacing.three,
     alignItems: "center",
@@ -137,5 +143,6 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: "#ffffff" },
   switchMode: { alignItems: "center", marginTop: Spacing.two },
-  error: { color: "#d64545" },
+  footerRule: { height: 1, width: "100%", marginTop: Spacing.six },
+  scamCheckerLink: { alignItems: "center", marginTop: Spacing.four },
 });
