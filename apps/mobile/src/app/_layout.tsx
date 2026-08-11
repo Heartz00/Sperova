@@ -41,6 +41,7 @@ function RootNavigator() {
       </Stack.Protected>
       <Stack.Protected guard={Boolean(session) && hasProfile}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="job/[id]" />
       </Stack.Protected>
       {/* Always reachable regardless of auth state -- the Scam Checker
           (design spec C.7) is explicitly usable without an account. */}

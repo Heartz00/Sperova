@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import * as Linking from "expo-linking";
+import { router } from "expo-router";
 
 import { ThemedText } from "@/components/themed-text";
 import { Triad } from "@/components/triad";
@@ -9,6 +9,8 @@ import { useTheme } from "@/hooks/use-theme";
 import { Spacing } from "@/constants/theme";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
+import { computeReadiness, type ReadinessProfile } from "@/lib/readiness";
+import { extractTrustReasons } from "@/lib/trust-reasons";
 
 interface JobCard {
   id: string;
@@ -27,12 +29,8 @@ interface JobCard {
   similarity: number;
 }
 
-interface ProfileSignals {
-  seniority: string | null;
-  country: string | null;
+interface ProfileSignals extends ReadinessProfile {
   remotePref: string | null;
-  salaryMin: number | null;
-  currency: string | null;
   targetRoles: string[];
 }
 
@@ -40,54 +38,6 @@ function formatSalary(job: JobCard): string | null {
   if (!job.salaryMin && !job.salaryMax) return null;
   const range = job.salaryMin && job.salaryMax ? `${job.salaryMin.toLocaleString()}-${job.salaryMax.toLocaleString()}` : (job.salaryMin ?? job.salaryMax)!.toLocaleString();
   return `${range} ${job.salaryCurrency ?? ""}`.trim();
-}
-
-// Readiness is a structural-fit proxy -- seniority band, location/remote fit,
-// and salary floor -- computed from data we already have. It is deliberately
-// distinct from Match (semantic similarity) and Trust (posting integrity).
-// A full skills-gap Readiness score (Your Fit / Your Gaps) is spec'd for the
-// job detail screen and is follow-up work, not implemented here yet.
-function computeReadiness(job: JobCard, profile: ProfileSignals | null): { pct: number; reasons: string[] } {
-  const reasons: string[] = [];
-  let points = 0;
-  let maxPoints = 0;
-
-  maxPoints += 40;
-  if (!profile?.seniority || !job.seniority) {
-    points += 20;
-    reasons.push("Seniority level not fully specified on one side, so this is a partial signal.");
-  } else if (profile.seniority === job.seniority) {
-    points += 40;
-    reasons.push(`Seniority matches -- you're ${profile.seniority}, they want ${job.seniority}.`);
-  } else {
-    reasons.push(`Seniority gap -- you're ${profile.seniority}, they want ${job.seniority}.`);
-  }
-
-  maxPoints += 30;
-  if (job.isRemote) {
-    points += 30;
-    reasons.push("This role is remote.");
-  } else if (!profile?.country || !job.country) {
-    points += 15;
-  } else if (job.country.toLowerCase().includes(profile.country.toLowerCase()) || profile.country.toLowerCase().includes(job.country.toLowerCase())) {
-    points += 30;
-    reasons.push(`Location fits -- ${job.location ?? job.country}.`);
-  } else {
-    reasons.push(`Location may not fit -- role is in ${job.country}.`);
-  }
-
-  maxPoints += 30;
-  if (!profile?.salaryMin || !job.salaryMax || !job.salaryCurrency || !profile.currency || job.salaryCurrency !== profile.currency) {
-    points += 15;
-    reasons.push("Salary not disclosed or not comparable, so this can't be confirmed.");
-  } else if (job.salaryMax >= profile.salaryMin) {
-    points += 30;
-    reasons.push("Salary range meets your minimum.");
-  } else {
-    reasons.push("Salary range is below your stated minimum.");
-  }
-
-  return { pct: Math.round((points / maxPoints) * 100), reasons };
 }
 
 export default function TodayScreen() {
@@ -167,7 +117,7 @@ export default function TodayScreen() {
         salaryCurrency: j.salary_currency,
         applyUrl: j.apply_url,
         trustScore: j.trust_score,
-        trustReasons: Array.isArray(j.trust_reasons) ? (j.trust_reasons as string[]) : [],
+        trustReasons: extractTrustReasons(j.trust_reasons),
         similarity: m.similarity,
       });
     }
@@ -243,7 +193,7 @@ export default function TodayScreen() {
             return (
               <Pressable
                 style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.rule }]}
-                onPress={() => Linking.openURL(item.applyUrl)}
+                onPress={() => router.push({ pathname: "/job/[id]", params: { id: item.id, similarity: String(item.similarity) } })}
               >
                 <ThemedText type="smallBold" style={styles.cardTitle}>
                   {item.title}
