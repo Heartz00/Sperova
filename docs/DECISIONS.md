@@ -1,5 +1,110 @@
 # Decisions log
 
+## 2026-12-13 — Remote job search brief, part 2: sources, report structure, tracker, market
+
+Follow-on to the entry below, still from the remote job search brief.
+
+Sources. The eligibility filter left Nigeria-based users with ~12 target-
+family roles, because the existing sources are US/Canada-heavy. Added:
+- Himalayas (`adapters/himalayas.ts`): searches `country=NG` and
+  `country=IN` (country search includes worldwide roles). Every job carries
+  `locationRestrictions` + `timezoneRestrictions`, so the adapter sets
+  eligibility itself instead of inferring it -- a country counts only if
+  listed (or no list) AND one of its standard UTC offsets is allowed
+  (`UTC_OFFSETS` in geo.ts). No API key; 1.1s between requests.
+- Jobicy (`adapters/jobicy.ts`): current `/api/jobs` endpoint, tech
+  industries, cursor-paged. Location string goes through normal inference.
+- First run: 1,251 jobs inserted. Nigeria market snapshot went from ~12 to
+  84 verified target-family roles in the last 14 days.
+- API terms honoured: apply buttons use the source's link unchanged; the
+  app shows "via Himalayas/Jobicy" on cards and "Listed on ..." on Job
+  Detail; jobs are never re-syndicated; jobs expire on the source's own
+  `expiryDate`.
+- `expiresBySourceDate` adapter flag: these feeds only expose a recent
+  window, so missing from a fetch != closed. They expire on `expires_at`
+  (fallback: 30 days unseen). All sources now also expire past `expires_at`.
+- Not added: We Work Remotely (couldn't confirm its RSS may be republished),
+  Working Nomads (37 jobs, mostly time-zone-only locations), and boards with
+  no public API (LinkedIn, Indeed, Glassdoor, Jobberman, MyJobMag...).
+
+Matching. On-site jobs with no identifiable country ("Hybrid", "In-Office",
+"NY office" -- 794 live) were 40 of a Nigeria profile's top 60. They are now
+excluded when the user's country is known
+(`20261213130000_match_exclude_unplaced_onsite.sql`). "AMER" now reads as
+the Americas.
+
+App:
+- Today follows the brief's report structure: "Verified for you" (trust >= 70
+  and confirmed eligible) and "Partially verified" (shown, flagged) sections;
+  ineligible never shown. Cards add freshness ("New", "Posted 3d ago"),
+  closing date, job type and source.
+- Job Detail "Details" panel lists the brief's report fields, saying "Not
+  disclosed" explicitly when a source doesn't give one.
+- Tracker: deadline (carried from the posting) and follow-up date (default a
+  week after applying, +3d/+1w/clear), a "Needs attention" list, CSV export
+  (opens in Excel/Google Sheets; web downloads, native uses the share sheet).
+- Market screen (`market_snapshot()` RPC): verified count, new in 24h,
+  closing this week, by category, top hiring companies, top disclosed
+  USD/GBP/EUR pay (not currency-converted), most-requested skills from the
+  skills taxonomy.
+- Web fix: the static web build pre-renders in Node, where AsyncStorage
+  crashed on `window`; the Supabase client skips storage on the server.
+
+Still not done from the brief: the 8am push digest (no push notification
+infrastructure yet), and an LLM suitability score with written reasons
+(matching stage 2, deferred since 2026-07-31).
+
+## 2026-12-11 — Remote-hiring eligibility + job categories
+
+Source: the "remote tech job search agent" brief (Nigerian job seekers,
+Data / AI-ML / Software roles, "do not assume a position is available to
+Nigerians simply because it is advertised as remote"). Built as a product
+feature rather than an agent that browses the web on demand: the brief's
+verification rules map onto the existing pipeline (trust score = credible
+source, expire stage = still accepting applications, dedupe), and what was
+missing was *where a remote job can hire*.
+
+Why it matters: a read-only dry run over the live catalog found only 93 of
+5,776 live remote jobs actually hire in Nigeria (worldwide, EMEA, Africa or
+naming Nigeria); ~96% name the US, Canada, UK or another country. Only 12
+of those 93 are in the three target categories. Before this, the matcher
+treated `is_remote` as "open to everyone".
+
+What was built:
+- `packages/shared/src/lib/eligibility.ts`: regex heuristic, no LLM (runs
+  on every job, every run). Signals in priority order: a restriction
+  sentence in the description ("must be based in", "authorized to work
+  in"...) > places in the location field > places in the title > worldwide
+  words in the location > worldwide statements in the description > the
+  source's own country field. Keeps the exact phrase it relied on as
+  `eligibility_evidence`, shown to the user. Deliberately conservative:
+  "unknown" when the posting says nothing, never a guess.
+- `packages/shared/src/lib/geo.ts`: curated country/region/city/US-state
+  dictionary (not all of ISO 3166 -- a missing country degrades to
+  "unknown", never to a wrong exclusion). Built against the real location
+  strings in the catalog ("Remote - US", "San Francisco, CA",
+  "Remote - OR", "Northern America, LATAM, Europe, APAC"...).
+- `packages/shared/src/lib/category.ts`: title -> ai_ml / data / software.
+- Migration `20261211120000_remote_eligibility.sql`: jobs columns,
+  `countries` table (seeded from geo.ts -- keep in sync),
+  `profiles.country_code` maintained by trigger, and `match_jobs_for_user`
+  now drops jobs restricted to other countries and on-site jobs abroad.
+  "unknown" and not-yet-classified jobs stay in; the app labels them
+  "Eligibility unconfirmed" (the brief's "partially verified").
+- Pipeline: classify stage after dedupe; each run also backfills up to 2,000
+  unclassified live jobs.
+- App: eligibility line + category chips + "Confirmed eligible" toggle on
+  Today; "Where They Hire" panel on Job Detail.
+
+Known false-positive class left in: description-only "worldwide" reads of
+loose phrasing ("you can do your best work from anywhere"). The evidence
+quote is shown so the user can judge.
+
+Not built from the brief: browsing LinkedIn/Indeed/Glassdoor/Jobberman etc.
+(no public APIs; scraping breaches their terms). The fix for the thin
+Nigeria-eligible supply is adding remote boards with public feeds and
+explicit location restrictions -- next step.
+
 ## 2026-07-31 — Matching stage 2 (LLM re-rank) deferred; Build Order step 5 closed on stage 1
 
 Spec section 4.3 describes matching as two stages: stage 1 (pgvector

@@ -11,18 +11,29 @@ export async function expireStaleJobs(
   admin: SupabaseClient,
   source: string,
   cadenceHours: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  { bySourceDate = false }: { bySourceDate?: boolean } = {}
 ): Promise<number> {
-  const staleBefore = new Date(now.getTime() - cadenceHours * 3 * 60 * 60 * 1000).toISOString();
-
-  const { data, error } = await admin
+  // Any job whose own closing date has passed is expired, whatever the source.
+  const { data: pastDeadline, error: deadlineError } = await admin
     .from("jobs")
     .update({ status: "expired" })
     .eq("source", source)
     .eq("status", "live")
-    .lt("last_seen_at", staleBefore)
+    .lt("expires_at", now.toISOString())
     .select("id");
+  if (deadlineError) throw deadlineError;
+
+  // Sources that only expose a recent window: absence from a fetch says
+  // nothing, so only the closing date (above) expires them -- unless they
+  // never published one, in which case fall back to a generous 30 days.
+  const missedFor = bySourceDate ? 30 * 24 : cadenceHours * 3;
+  const staleBefore = new Date(now.getTime() - missedFor * 60 * 60 * 1000).toISOString();
+
+  let query = admin.from("jobs").update({ status: "expired" }).eq("source", source).eq("status", "live").lt("last_seen_at", staleBefore);
+  if (bySourceDate) query = query.is("expires_at", null);
+  const { data, error } = await query.select("id");
   if (error) throw error;
 
-  return data?.length ?? 0;
+  return (pastDeadline?.length ?? 0) + (data?.length ?? 0);
 }

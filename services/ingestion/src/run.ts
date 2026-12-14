@@ -22,10 +22,12 @@ config({ path: path.resolve(__dirname, "..", ".env") });
 const TIER_HOURS: Record<string, number> = { hourly: 1, six_hourly: 6, daily: 24 };
 
 const tier = process.env.INGEST_TIER ?? "all";
-const selected =
-  tier === "all"
-    ? adapters
-    : adapters.filter((a) => a.cadenceHours === TIER_HOURS[tier]);
+// Optional manual filter, e.g. INGEST_SOURCES=himalayas,jobicy to backfill
+// newly added sources without refetching everything.
+const onlySources = process.env.INGEST_SOURCES?.split(",").map((s) => s.trim()).filter(Boolean);
+const selected = (tier === "all" ? adapters : adapters.filter((a) => a.cadenceHours === TIER_HOURS[tier])).filter(
+  (a) => !onlySources || onlySources.includes(a.source)
+);
 
 if (tier !== "all" && !(tier in TIER_HOURS)) {
   console.error(`Unknown INGEST_TIER "${tier}" -- expected one of: all, ${Object.keys(TIER_HOURS).join(", ")}`);

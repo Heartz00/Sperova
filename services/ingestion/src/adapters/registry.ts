@@ -9,6 +9,8 @@ import { reliefwebAdapter } from "./reliefweb.js";
 import { adzunaAdapter } from "./adzuna.js";
 import { usajobsAdapter } from "./usajobs.js";
 import { jsearchAdapter } from "./jsearch.js";
+import { himalayasAdapter } from "./himalayas.js";
+import { jobicyAdapter } from "./jobicy.js";
 
 /**
  * ReliefWeb needs an appname approved at
@@ -27,4 +29,6 @@ export const adapters: JobAdapter[] = [
   adzunaAdapter,
   usajobsAdapter,
   jsearchAdapter,
+  himalayasAdapter,
+  jobicyAdapter,
 ];

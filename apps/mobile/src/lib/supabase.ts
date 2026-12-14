@@ -11,11 +11,18 @@ if (!url || !anonKey) {
 
 // Anon key only -- this ships inside the app bundle. The service role key
 // must never appear here or anywhere under apps/mobile.
+//
+// The web build pre-renders pages in Node ("output": "static"), where
+// AsyncStorage's web backend touches `window` and crashes the render. There
+// is no session to load on the server anyway, so skip storage there; the
+// browser hydrates with the real session.
+const isServer = typeof window === "undefined";
+
 export const supabase = createClient(url, anonKey, {
   auth: {
-    storage: AsyncStorage,
-    autoRefreshToken: true,
-    persistSession: true,
+    storage: isServer ? undefined : AsyncStorage,
+    autoRefreshToken: !isServer,
+    persistSession: !isServer,
     detectSessionInUrl: false,
     flowType: "implicit",
   },
