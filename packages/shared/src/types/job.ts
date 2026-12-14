@@ -1,3 +1,6 @@
+import type { JobCategory } from "../lib/category.js";
+import type { RemoteEligibility } from "../lib/eligibility.js";
+
 export type EmploymentType =
   | "full_time"
   | "part_time"
@@ -28,11 +31,21 @@ export interface NormalizedJob {
   seniority?: Seniority;
   applyUrl: string;
   postedAt?: string;
+  /** The source's own closing date, when it publishes one (Himalayas, Jobicy). */
+  expiresAt?: string;
   /** Filled in by the trust-scoring pipeline stage (spec section 4.2), after normalize/dedupe. */
   trustScore?: number;
   trustReasons?: TrustReason[];
   /** Filled in by the embed pipeline stage (spec section 4.1 step 6). 384-dim, gte-small. */
   embedding?: number[];
+  /** Filled in by the classify pipeline stage: job family from the title. */
+  category?: JobCategory | null;
+  /**
+   * Where a remote role can actually hire. Adapters whose source states it
+   * explicitly (Himalayas' locationRestrictions) set it; otherwise the
+   * classify stage infers it from the posting text.
+   */
+  remoteEligibility?: RemoteEligibility;
 }
 
 export type TrustBadge = "verified" | "caution" | "hidden";
@@ -66,6 +79,12 @@ export interface JobAdapter {
    * 3 consecutive runs").
    */
   cadenceHours: number;
+  /**
+   * The source only exposes a recent window (Jobicy: last 7 days), so a job
+   * missing from a fetch may still be open. These jobs expire on their own
+   * expiresAt instead of after 3 missed fetches.
+   */
+  expiresBySourceDate?: boolean;
   run(): Promise<AdapterResult>;
 }
 
@@ -88,9 +107,14 @@ export interface JobRow {
   seniority: string | null;
   apply_url: string;
   posted_at: string | null;
+  expires_at: string | null;
   last_seen_at: string;
   status: JobStatus;
   trust_score: number | null;
   trust_reasons: TrustReason[];
   embedding: number[] | null;
+  category: JobCategory | null;
+  remote_scope: string | null;
+  remote_countries: string[];
+  eligibility_evidence: string | null;
 }

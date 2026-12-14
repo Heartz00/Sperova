@@ -5,3 +5,6 @@ export * from "./lib/seniority.js";
 export * from "./lib/remote.js";
 export * from "./lib/dedupe.js";
 export * from "./lib/trust.js";
+export * from "./lib/geo.js";
+export * from "./lib/eligibility.js";
+export * from "./lib/category.js";

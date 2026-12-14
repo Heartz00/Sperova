@@ -1,6 +1,7 @@
 import type { JobAdapter, NormalizedJob } from "@sperova/shared";
 import { createAdminClient } from "./supabase-client.js";
 import { dedupeNormalizedJobs } from "./stages/dedupe.js";
+import { attachClassifications, backfillClassifications } from "./stages/classify.js";
 import { attachTrustScores } from "./stages/trust.js";
 import { backfillMissingTrustScores } from "./stages/backfill-trust.js";
 import { attachEmbeddings } from "./stages/embed.js";
@@ -25,10 +26,11 @@ export interface RunSummary {
   updated: number;
   trustBackfilled: number;
   embedBackfilled: number;
+  classifyBackfilled: number;
 }
 
 /**
- * Fetch -> dedupe -> trust-score -> embed -> upsert -> expire (spec section
+ * Fetch -> dedupe -> classify -> trust-score -> embed -> upsert -> expire (spec section
  * 4.1). Enrich (skill extraction) isn't here yet -- deferred, no Build
  * Order step owns it yet.
  *
@@ -66,13 +68,16 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
   });
 
   const deduped = dedupeNormalizedJobs(allJobs);
+  attachClassifications(deduped);
   await attachTrustScores(deduped);
   await attachEmbeddings(admin, deduped);
   const { inserted, updated } = await upsertJobs(admin, deduped);
 
   for (const adapter of adapters) {
     const summary = sourceSummaries.find((s) => s.source === adapter.source)!;
-    summary.expired = await expireStaleJobs(admin, adapter.source, adapter.cadenceHours);
+    summary.expired = await expireStaleJobs(admin, adapter.source, adapter.cadenceHours, new Date(), {
+      bySourceDate: adapter.expiresBySourceDate,
+    });
   }
 
   // Catches jobs left unscored by a previous run that never got re-touched
@@ -81,6 +86,8 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
   // rows so a large backlog can't blow out a single run's duration.
   const trustBackfilled = await backfillMissingTrustScores(admin);
   const embedBackfilled = await backfillMissingEmbeddings(admin);
+  // Pure regex work, so a bigger per-run cap than the network-bound backfills.
+  const classifyBackfilled = await backfillClassifications(admin, { limit: 2000 });
 
   return {
     startedAt,
@@ -92,5 +99,6 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
     updated,
     trustBackfilled,
     embedBackfilled,
+    classifyBackfilled,
   };
 }

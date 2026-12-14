@@ -12,6 +12,18 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { computeReadiness } from "@/lib/readiness";
 import { extractTrustReasons } from "@/lib/trust-reasons";
+import { CATEGORY_LABELS, computeEligibility, type Eligibility, type JobCategory } from "@/lib/eligibility";
+import {
+  closesLabel,
+  deadlineText,
+  employmentLabel,
+  postedLabel,
+  salaryText as formatSalary,
+  seniorityLabel,
+  sourceLabel,
+  verificationReason,
+  verificationStatus,
+} from "@/lib/job-facts";
 import { computeSkillsGap, type LearningResource, type SkillGap, type SkillMatch, type TaxonomySkill } from "@/lib/skills-gap";
 
 interface JobDetail {
@@ -29,9 +41,22 @@ interface JobDetail {
   applyUrl: string;
   trustScore: number | null;
   trustReasons: string[];
+  employmentType: string | null;
+  category: JobCategory | null;
+  postedAt: string | null;
+  expiresAt: string | null;
+  source: string;
 }
 
 type ApplyState = "idle" | "asking";
+
+// A week after applying is the usual point to send a polite follow-up; the
+// tracker surfaces it as due on that date.
+function followUpDefault(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 7);
+  return d.toISOString().slice(0, 10);
+}
 
 export default function JobDetailScreen() {
   const theme = useTheme();
@@ -43,6 +68,7 @@ export default function JobDetailScreen() {
   const [matched, setMatched] = useState<SkillMatch[]>([]);
   const [gaps, setGaps] = useState<SkillGap[]>([]);
   const [readiness, setReadiness] = useState<{ pct: number; reasons: string[] }>({ pct: 0, reasons: [] });
+  const [eligibility, setEligibility] = useState<Eligibility | null>(null);
   const [primaryResumeId, setPrimaryResumeId] = useState<string | null>(null);
   const [applyState, setApplyState] = useState<ApplyState>("idle");
   const [applyStatus, setApplyStatus] = useState<string | null>(null);
@@ -56,11 +82,11 @@ export default function JobDetailScreen() {
         supabase
           .from("jobs")
           .select(
-            "id, title, description, location, is_remote, country, seniority, salary_min, salary_max, salary_currency, apply_url, trust_score, trust_reasons, companies(name)",
+            "id, title, description, location, is_remote, country, seniority, salary_min, salary_max, salary_currency, apply_url, trust_score, trust_reasons, remote_scope, remote_countries, eligibility_evidence, employment_type, category, posted_at, expires_at, source, companies(name)",
           )
           .eq("id", id)
           .single(),
-        supabase.from("profiles").select("seniority, country, salary_min, currency, skills").eq("user_id", userId).maybeSingle(),
+        supabase.from("profiles").select("seniority, country, country_code, salary_min, currency, skills").eq("user_id", userId).maybeSingle(),
         supabase.from("skills").select("id, canonical_name, aliases"),
         supabase.from("learning_resources").select("skill_id, title, provider, url, minutes"),
         supabase.from("resumes").select("id").eq("user_id", userId).eq("is_primary", true).maybeSingle(),
@@ -88,8 +114,20 @@ export default function JobDetailScreen() {
       applyUrl: jobRow.apply_url,
       trustScore: jobRow.trust_score,
       trustReasons: extractTrustReasons(jobRow.trust_reasons),
+      employmentType: jobRow.employment_type,
+      category: jobRow.category as JobCategory | null,
+      postedAt: jobRow.posted_at,
+      expiresAt: jobRow.expires_at,
+      source: jobRow.source,
     };
     setJob(detail);
+    setEligibility(
+      computeEligibility(
+        { remoteScope: jobRow.remote_scope, remoteCountries: jobRow.remote_countries ?? [], eligibilityEvidence: jobRow.eligibility_evidence },
+        profileRow?.country_code ?? null,
+        profileRow?.country ?? null,
+      ),
+    );
     setPrimaryResumeId(resumeRow?.id ?? null);
     setApplyStatus(appRow?.status ?? null);
 
@@ -136,7 +174,12 @@ export default function JobDetailScreen() {
     if (existing) {
       await supabase
         .from("applications")
-        .update({ status, applied_at: status === "applied" ? new Date().toISOString() : null, last_update_at: new Date().toISOString() })
+        .update({
+          status,
+          applied_at: status === "applied" ? new Date().toISOString() : null,
+          follow_up_on: status === "applied" ? followUpDefault() : null,
+          last_update_at: new Date().toISOString(),
+        })
         .eq("id", existing.id);
     } else {
       await supabase.from("applications").insert({
@@ -145,6 +188,9 @@ export default function JobDetailScreen() {
         resume_id: primaryResumeId,
         status,
         applied_at: status === "applied" ? new Date().toISOString() : null,
+        follow_up_on: status === "applied" ? followUpDefault() : null,
+        // Carry the posting's own closing date into the tracker.
+        deadline: job?.expiresAt ? job.expiresAt.slice(0, 10) : null,
       });
     }
     setApplyStatus(status);
@@ -182,10 +228,9 @@ export default function JobDetailScreen() {
     );
   }
 
-  const salaryText =
-    job.salaryMin || job.salaryMax
-      ? `${[job.salaryMin, job.salaryMax].filter(Boolean).map((n) => n!.toLocaleString()).join("-")} ${job.salaryCurrency ?? ""}`.trim()
-      : "Salary not disclosed";
+  const salaryText = formatSalary(job.salaryMin, job.salaryMax, job.salaryCurrency);
+  const closes = closesLabel(job.expiresAt);
+  const status = eligibility ? verificationStatus(job.trustScore, eligibility) : "partial";
   const matchPct = similarity ? Math.round(Number(similarity) * 100) : 0;
 
   return (
@@ -215,6 +260,43 @@ export default function JobDetailScreen() {
           readinessPct={readiness.pct}
           readinessReasons={readiness.reasons}
         />
+
+        <Panel title="Details" theme={theme}>
+          {eligibility ? (
+            <View style={styles.chipRow}>
+              <View style={[styles.dot, { backgroundColor: status === "verified" ? theme.verified : status === "excluded" ? theme.gap : theme.caution }]} />
+              <ThemedText type="small">{verificationReason(job.trustScore, eligibility)}</ThemedText>
+            </View>
+          ) : null}
+          <Fact label="Category" value={job.category ? CATEGORY_LABELS[job.category] : "Other"} />
+          <Fact label="Type" value={employmentLabel(job.employmentType)} />
+          <Fact label="Level" value={seniorityLabel(job.seniority)} />
+          <Fact label="Salary" value={salaryText} />
+          <Fact label="Posted" value={postedLabel(job.postedAt) ?? "Not disclosed"} />
+          <Fact label="Deadline" value={closes ? `${deadlineText(job.expiresAt)} (${closes.toLowerCase()})` : deadlineText(job.expiresAt)} />
+          <Pressable onPress={() => WebBrowser.openBrowserAsync(job.applyUrl)}>
+            <ThemedText type="small" style={{ color: theme.accent }}>
+              Listed on {sourceLabel(job.source)} -- view the original posting
+            </ThemedText>
+          </Pressable>
+        </Panel>
+
+        {eligibility ? (
+          <Panel title="Where They Hire" theme={theme}>
+            <View style={styles.chipRow}>
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: eligibility.verdict === "eligible" ? theme.verified : eligibility.verdict === "ineligible" ? theme.gap : theme.caution },
+                ]}
+              />
+              <ThemedText type="smallBold">{eligibility.label}</ThemedText>
+            </View>
+            <ThemedText type="small" themeColor="textSecondary">
+              {eligibility.detail}
+            </ThemedText>
+          </Panel>
+        ) : null}
 
         <Panel title="Your Fit" theme={theme}>
           {matched.length === 0 ? (
@@ -296,6 +378,19 @@ export default function JobDetailScreen() {
   );
 }
 
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.factRow}>
+      <ThemedText type="small" themeColor="textSecondary" style={styles.factLabel}>
+        {label}
+      </ThemedText>
+      <ThemedText type="small" style={styles.factValue}>
+        {value}
+      </ThemedText>
+    </View>
+  );
+}
+
 function Panel({ title, theme, children }: { title: string; theme: ReturnType<typeof useTheme>; children: React.ReactNode }) {
   return (
     <View style={[styles.panel, { borderColor: theme.rule }]}>
@@ -317,6 +412,9 @@ const styles = StyleSheet.create({
   panelBody: { gap: Spacing.two },
   chipRow: { flexDirection: "row", alignItems: "center", gap: Spacing.two, flexWrap: "wrap" },
   gapRow: { gap: Spacing.one },
+  factRow: { flexDirection: "row", gap: Spacing.three },
+  factLabel: { width: 72 },
+  factValue: { flex: 1 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   resourceLink: { marginLeft: Spacing.four },
   applyBar: { borderTopWidth: 1, padding: Spacing.three },

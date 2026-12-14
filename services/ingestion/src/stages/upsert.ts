@@ -114,11 +114,16 @@ export async function upsertJobs(admin: SupabaseClient, jobs: NormalizedJob[]): 
       seniority: job.seniority ?? null,
       apply_url: job.applyUrl,
       posted_at: job.postedAt ?? null,
+      expires_at: job.expiresAt ?? null,
       last_seen_at: now,
       status: "live",
       trust_score: job.trustScore ?? null,
       trust_reasons: job.trustReasons ?? [],
       embedding: job.embedding ?? null,
+      category: job.category ?? null,
+      remote_scope: job.remoteEligibility?.scope ?? null,
+      remote_countries: job.remoteEligibility?.countries ?? [],
+      eligibility_evidence: job.remoteEligibility?.evidence ?? null,
     });
   }
 

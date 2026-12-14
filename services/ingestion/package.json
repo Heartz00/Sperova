@@ -6,6 +6,7 @@
   "scripts": {
     "run": "tsx src/run.ts",
     "backfill-embeddings": "tsx src/backfill-embeddings.ts",
+    "backfill-classifications": "tsx src/backfill-classifications.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
