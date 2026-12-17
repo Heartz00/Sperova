@@ -40,7 +40,9 @@
           "color": "#208AEF",
           "defaultChannel": "daily-digest"
         }
-      ]
+      ],
+      "expo-image",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

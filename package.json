@@ -18,5 +18,10 @@
     "@types/node": "^20.17.6",
     "dotenv": "^16.4.5",
     "pg": "^8.13.1"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.13"
+    }
   }
 }
