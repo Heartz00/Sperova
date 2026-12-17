@@ -1,5 +1,37 @@
 # Decisions log
 
+## 2026-12-16 — Daily digest, expired-job purge, and the full-disk incident
+
+Incident. On 2026-12-14 a rehearsal of the digest migration backfilled a new
+column across all ~85k `jobs` rows. It was rolled back, but rolled-back
+updates still leave dead rows on disk: the disk filled, Supabase forced
+read-only mode, then Postgres stopped accepting connections. The database was
+already 1.1 GB against the Free plan's 500 MB. Rule from here: never rewrite
+every `jobs` row in one statement; add columns nullable and handle nulls in
+queries, or backfill in small batches with a VACUUM between them.
+
+Retention. Staying on the Free plan, so expired jobs are no longer kept
+forever. A one-off cleanup deleted all 59,129 expired jobs (none were in a
+Tracker or interview session) and compacted the table: 1,126 MB -> 220 MB.
+From now on `stages/purge.ts` deletes jobs unseen for over 7 days once
+expired, at most 2,000 per ingestion run, except any referenced by
+`applications` or `interview_sessions`. Old links to purged jobs show "not
+found".
+
+Digest. `services/ingestion` `npm run digest` runs hourly
+(`.github/workflows/digest.yml`) and sends to users whose local time is in
+the three hours from `digest_hour` (default 8, Africa/Lagos).
+- One digest per user per local day, enforced by a unique key, so re-runs and
+  late cron starts can't double-send.
+- Stored in `daily_digests`, so web users and people who declined
+  notifications see the same digest in-app.
+- "New" uses `jobs.first_seen_at`, falling back to `posted_at` for jobs that
+  predate the column (not backfilled, see above).
+- Push goes through Expo's push service. Tokens Expo reports as
+  unregistered are dropped on a later run.
+- Not verified: delivery to a real phone. That needs an EAS project id, a
+  development or store build, and FCM/APNs credentials.
+
 ## 2026-12-13 — Remote job search brief, part 2: sources, report structure, tracker, market
 
 Follow-on to the entry below, still from the remote job search brief.

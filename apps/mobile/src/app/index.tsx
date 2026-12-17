@@ -181,6 +181,11 @@ export default function TodayScreen() {
           ) : null}
         </View>
         <View style={styles.headerLinks}>
+          <Pressable onPress={() => router.push("/digest")}>
+            <ThemedText type="link" themeColor="textSecondary">
+              Digest
+            </ThemedText>
+          </Pressable>
           <Pressable onPress={() => router.push("/market")}>
             <ThemedText type="link" themeColor="textSecondary">
               Market

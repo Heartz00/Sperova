@@ -6,6 +6,7 @@ import { attachTrustScores } from "./stages/trust.js";
 import { backfillMissingTrustScores } from "./stages/backfill-trust.js";
 import { attachEmbeddings } from "./stages/embed.js";
 import { backfillMissingEmbeddings } from "./stages/backfill-embed.js";
+import { purgeExpiredJobs } from "./stages/purge.js";
 import { upsertJobs } from "./stages/upsert.js";
 import { expireStaleJobs } from "./stages/expire.js";
 
@@ -27,6 +28,7 @@ export interface RunSummary {
   trustBackfilled: number;
   embedBackfilled: number;
   classifyBackfilled: number;
+  purged: number;
 }
 
 /**
@@ -88,6 +90,10 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
   const embedBackfilled = await backfillMissingEmbeddings(admin);
   // Pure regex work, so a bigger per-run cap than the network-bound backfills.
   const classifyBackfilled = await backfillClassifications(admin, { limit: 2000 });
+  // Free-plan database: delete jobs a week after they expire, except ones in
+  // someone's Tracker (see 20261214110000_purge_expired_jobs.sql). Capped per
+  // run so autovacuum can keep reusing the space instead of the table growing.
+  const purged = await purgeExpiredJobs(admin);
 
   return {
     startedAt,
@@ -100,5 +106,6 @@ export async function runPipeline(adapters: JobAdapter[]): Promise<RunSummary> {
     trustBackfilled,
     embedBackfilled,
     classifyBackfilled,
+    purged,
   };
 }

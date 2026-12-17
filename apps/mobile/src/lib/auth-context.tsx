@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type PropsWithChildren 
 import * as Linking from "expo-linking";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+import { disablePushForDevice } from "./push";
 
 interface AuthContextValue {
   session: Session | null;
@@ -57,6 +58,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   };
 
   const signOut = async () => {
+    // While still signed in, so RLS lets the RPC remove this device's token:
+    // the next account on this phone shouldn't get this one's digest.
+    await disablePushForDevice();
     await supabase.auth.signOut();
   };
 

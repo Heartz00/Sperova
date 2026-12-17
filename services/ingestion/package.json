@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "run": "tsx src/run.ts",
+    "digest": "tsx src/send-digests.ts",
     "backfill-embeddings": "tsx src/backfill-embeddings.ts",
     "backfill-classifications": "tsx src/backfill-classifications.ts",
     "test": "vitest run",

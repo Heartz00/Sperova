@@ -3,9 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /**
  * Marks a source's live jobs as expired once they haven't been seen in 3
  * cycles at that source's fetch cadence (spec section 4.1, step 7: "not seen
- * in 3 consecutive runs"). Never deletes -- expired rows stay for tracker
- * history, and a stale apply link must never be silently swapped for "gone"
- * instead of shown as expired.
+ * in 3 consecutive runs"). Doesn't delete -- an expired job is shown as
+ * expired rather than silently vanishing. stages/purge.ts deletes it a week
+ * later unless it's in someone's Tracker, which keeps it for good.
  */
 export async function expireStaleJobs(
   admin: SupabaseClient,
